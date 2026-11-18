@@ -7,7 +7,7 @@ import { DEFAULT_OPTIONS } from './options.defaults';
 import { memo } from './server.caching';
 import { normalizeString } from './server.search';
 import { isUrl, isPath, createError } from './server.helpers';
-import { FetchError, setFetch } from './server.fetch';
+import { fetchGet } from './server.fetchGet';
 import { delay } from './server.task';
 import { log, formatUnknownError } from './logger';
 import { sanitizeMessage } from './logger.helpers';
@@ -140,31 +140,6 @@ const readLocalFileFunction = async (filePath: string) => await readFile(filePat
 readLocalFileFunction.memo = memo(readLocalFileFunction, DEFAULT_OPTIONS.resourceMemoOptions.readFile);
 
 /**
- * Fetch content from a URL with timeout and error handling
- *
- * @note Minor guard against unexpected binary content. Currently, binary content
- * is unsupported. See {@link XhrFetchOptions}
- *
- * @param url - URL to fetch
- * @returns The fetched content as a string.
- */
-const fetchUrlFunction = async (url: string): Promise<string> => {
-  const { get } = setFetch();
-  const { data, type } = await get(url); // throws FetchError on any failure
-
-  if (type === 'binary') {
-    throw new FetchError({ message: `Cannot return binary content (${url}).` });
-  }
-
-  return typeof data === 'string' ? data : JSON.stringify(data);
-};
-
-/**
- * Memoized version of fetchUrlFunction. Use default memo options.
- */
-fetchUrlFunction.memo = memo(fetchUrlFunction, DEFAULT_OPTIONS.resourceMemoOptions.fetchUrl);
-
-/**
  * Resolve a local path against a base directory.
  * Ensures the resolved path stays within the intended base for security.
  *
@@ -237,7 +212,9 @@ const mockPathOrUrlFunction = async (pathOrUrl: string, options = getOptions()) 
   }
 
   // In test mode, everything is treated as a fetchable resource to allow mocking
-  return fetchUrlFunction.memo(updatedPathOrUrl);
+  const { text } = await fetchGet.memo(updatedPathOrUrl);
+
+  return text;
 };
 
 /**
@@ -263,7 +240,7 @@ const loadFileFetch = async (pathOrUrl: string, options = getOptions()) => {
     let content;
 
     if (isUrl(updatedPathOrUrl)) {
-      content = await fetchUrlFunction.memo(updatedPathOrUrl);
+      ({ text: content } = await fetchGet.memo(updatedPathOrUrl));
     } else {
       content = await readLocalFileFunction.memo(updatedPathOrUrl);
     }
@@ -411,7 +388,6 @@ const processDocsFunction = async <T extends Record<string, unknown> = Record<st
 processDocsFunction.memo = memo(processDocsFunction, DEFAULT_OPTIONS.toolMemoOptions.usePatternFlyDocs);
 
 export {
-  fetchUrlFunction,
   findNearestPackageJson,
   loadFileFetch,
   matchPackageVersion,

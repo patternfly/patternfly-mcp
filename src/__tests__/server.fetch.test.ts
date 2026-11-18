@@ -9,9 +9,11 @@ import {
   parsePayload,
   preflight,
   setFetch,
-  FetchError
+  FetchError,
+  setFetchMemo
 } from '../server.fetch';
 import { getOptions } from '../options.context';
+import * as serverCaching from '../server.caching';
 import { log } from '../logger';
 
 describe('MIME helpers', () => {
@@ -222,6 +224,17 @@ describe('setFetch', () => {
 
   afterAll(() => {
     jest.restoreAllMocks();
+  });
+
+  it('should expose get, cancel, and status functions', () => {
+    const res = setFetch();
+
+    expect(res).toHaveProperty('get');
+    expect(typeof res.get).toBe('function');
+    expect(res).toHaveProperty('cancel');
+    expect(typeof res.cancel).toBe('function');
+    expect(res).toHaveProperty('status');
+    expect(typeof res.status).toBe('function');
   });
 
   it('should fetch and parse text', async () => {
@@ -498,23 +511,49 @@ describe('setFetch', () => {
     });
   });
 
-  it('should de-duplicate concurrent requests to the same URL', async () => {
+  it('should reject concurrent requests while one fetch is in-flight', async () => {
     (global.fetch as jest.Mock).mockReturnValue(new Promise(() => {})); // Hang
     const { get } = setFetch();
 
-    const p1 = get('https://patternfly.org/data');
-    const p2 = get('https://patternfly.org/data');
+    get('https://patternfly.org/a', { headers: { 'Accept-Language': 'en' } });
 
-    expect(p1).toBe(p2);
+    await expect(get('https://patternfly.org/b')).rejects.toThrow('Fetch already in progress');
+    await expect(get('https://patternfly.org/a', { headers: { 'Accept-Language': 'en' } })).rejects.toThrow(
+      'Fetch already in progress'
+    );
+    await expect(
+      get('https://patternfly.org/a', { headers: { 'Accept-Language': 'fr' } })
+    ).rejects.toThrow('Fetch already in progress');
+    await expect(
+      get('https://patternfly.org/a', { headers: new Headers({ 'Accept-Language': 'fr' }) })
+    ).rejects.toThrow('Fetch already in progress');
+
     expect(global.fetch).toHaveBeenCalledTimes(1);
   });
 
-  it('should reject concurrent requests to different URLs', async () => {
-    (global.fetch as jest.Mock).mockReturnValue(new Promise(() => {})); // Hang
+  it('should allow retry after failure and reject concurrent requests while retry is in-flight', async () => {
+    let rejectFirst: (err: unknown) => void = () => {};
+
+    (global.fetch as jest.Mock)
+      .mockImplementationOnce(() => new Promise((_, reject) => {
+        rejectFirst = reject;
+      }))
+      .mockImplementationOnce(() => new Promise(() => {})); // Second attempt hangs in-flight
+
     const { get } = setFetch();
 
-    get('https://patternfly.org/a');
-    await expect(get('https://patternfly.org/b')).rejects.toThrow('Fetch already in progress');
+    const firstAttempt = get('https://patternfly.org/retry');
+
+    rejectFirst(new Error('network failure'));
+
+    await expect(firstAttempt).rejects.toThrow('network failure');
+
+    const retryAttempt = get('https://patternfly.org/retry');
+
+    await expect(get('https://patternfly.org/other')).rejects.toThrow('Fetch already in progress');
+    await expect(get('https://patternfly.org/retry')).rejects.toThrow('Fetch already in progress');
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+    expect(retryAttempt).toBeDefined();
   });
 
   it('should handle cancel properly', async () => {
@@ -709,5 +748,66 @@ describe('setFetch', () => {
     await expect(get('https://patternfly.org/data')).rejects.toMatchObject({
       message: expect.stringContaining(expectedMessage)
     });
+  });
+});
+
+describe('setFetchMemo', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('should memoize a fetch function with default options and forward args', async () => {
+    const memoSpy = jest.spyOn(serverCaching, 'memo');
+    const options = getOptions();
+    const mockFetchFn = jest.fn(async (url: string, settings?: RequestInit) => ({
+      url,
+      headers: settings?.headers
+    }));
+
+    const memoized = setFetchMemo('fetch_get', mockFetchFn, options);
+
+    expect(memoSpy).toHaveBeenCalledWith(
+      mockFetchFn,
+      options.resourceMemoOptions.fetchUrl
+    );
+
+    const resultA = await memoized('https://patternfly.org/memo.txt', {
+      headers: { 'X-Custom': '1' }
+    });
+    const resultB = await memoized('https://patternfly.org/memo.txt', {
+      headers: { 'X-Custom': '1' }
+    });
+
+    expect(mockFetchFn).toHaveBeenCalledTimes(1);
+    expect(mockFetchFn).toHaveBeenCalledWith(
+      'https://patternfly.org/memo.txt',
+      { headers: { 'X-Custom': '1' } }
+    );
+    expect(resultA).toBe(resultB);
+  });
+
+  it('should minimally differentiate native Headers instances in the memoized response', async () => {
+    const mockFetchFn = jest.fn(async (_url: string, init?: RequestInit) => {
+      const headers = new Headers(init?.headers);
+
+      return `lang:${headers.get('accept-language') ?? 'unknown'}`;
+    });
+
+    const memoized = setFetchMemo('fetch_get', mockFetchFn);
+
+    const enResult = await memoized('https://patternfly.org/i18n', {
+      headers: new Headers({ 'Accept-Language': 'en' })
+    });
+    const frResult = await memoized('https://patternfly.org/i18n', {
+      headers: new Headers({ 'Accept-Language': 'fr' })
+    });
+
+    expect(enResult).toBe('lang:en');
+    expect(frResult).toBe('lang:fr');
+    expect(mockFetchFn).toHaveBeenCalledTimes(2);
   });
 });

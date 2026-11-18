@@ -1,16 +1,15 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { ReadableStream } from 'node:stream/web';
 import {
   matchPackageVersion,
   findNearestPackageJson,
   readLocalFileFunction,
-  fetchUrlFunction,
   processDocsFunction,
   promiseQueue,
   loadFileFetch,
   resolveLocalPathFunction
 } from '../server.getResources';
+import { fetchGet } from '../server.fetchGet';
 import { runWithOptions } from '../options.context';
 import { DEFAULT_OPTIONS } from '../options.defaults';
 
@@ -175,69 +174,6 @@ describe('readLocalFileFunction', () => {
   });
 });
 
-describe('fetchUrlFunction', () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-    global.fetch = jest.fn();
-  });
-
-  it('should attempt to fetch a URL', async () => {
-    const mockResponse = {
-      ok: true,
-      status: 200,
-      statusText: 'OK',
-      headers: {
-        get: (name: string) => {
-          if (name === 'content-type') {
-            return 'text/plain';
-          }
-
-          return null;
-        }
-      },
-      body: new ReadableStream({
-        start(controller) {
-          controller.enqueue(new TextEncoder().encode('fetched content'));
-          controller.close();
-        }
-      })
-    };
-
-    (global.fetch as jest.Mock).mockResolvedValue(mockResponse);
-
-    const result = await fetchUrlFunction('https://patternfly.org/doc.md');
-
-    expect(global.fetch).toHaveBeenCalledWith(
-      'https://patternfly.org/doc.md',
-      expect.objectContaining({
-        method: 'GET'
-      })
-    );
-    expect(result).toBe('fetched content');
-  });
-
-  it('should handle non-OK responses', async () => {
-    const mockResponse = {
-      ok: false,
-      status: 404,
-      statusText: 'Not Found',
-      headers: {
-        get: () => null
-      }
-    };
-
-    (global.fetch as jest.Mock).mockResolvedValue(mockResponse);
-
-    await expect(fetchUrlFunction('https://patternfly.org/missing.md'))
-      .rejects
-      .toThrow('404 Not Found');
-  });
-
-  it('should have memo property', () => {
-    expect(fetchUrlFunction.memo).toBeDefined();
-  });
-});
-
 describe('resolveLocalPathFunction', () => {
   it.each([
     {
@@ -318,11 +254,11 @@ describe('loadFileFetch', () => {
       expectedIsFetch: false
     }
   ])('should attempt to load a file or fetch, $description', async ({ pathUrl, expectedIsFetch }) => {
-    const mockFetchCall = jest.fn().mockResolvedValue('content') as any;
+    const mockFetchCall = jest.fn().mockResolvedValue({ text: 'content' }) as any;
     const mockReadCall = jest.fn().mockResolvedValue('content') as any;
 
     readLocalFileFunction.memo = mockReadCall;
-    fetchUrlFunction.memo = mockFetchCall;
+    fetchGet.memo = mockFetchCall;
 
     const result = await runWithOptions({ ...DEFAULT_OPTIONS, docsPaths: ['/app/project/documentation'], contextPath: '/app/project' }, () => loadFileFetch(pathUrl));
 
@@ -343,7 +279,7 @@ describe('promiseQueue', () => {
 
   it('should execute promises in order', async () => {
     readLocalFileFunction.memo = jest.fn().mockImplementation(path => Promise.resolve(path)) as any;
-    fetchUrlFunction.memo = jest.fn().mockImplementation(url => Promise.reject(url)) as any;
+    fetchGet.memo = jest.fn().mockImplementation(url => Promise.reject(url)) as any;
 
     const pathUrlQueue = ['dolor-sit.md', 'https://example.com/remote.md', 'lorem-ipsum.md'];
 
@@ -406,13 +342,13 @@ describe('processDocsFunction', () => {
     }
   ])('should process local and remote inputs, $description', async ({ inputs, fileMemoHits = 0, fetchMemoHits = 0 }) => {
     readLocalFileFunction.memo = jest.fn().mockResolvedValue('local file content') as any;
-    fetchUrlFunction.memo = jest.fn().mockResolvedValue('fetched content') as any;
+    fetchGet.memo = jest.fn().mockResolvedValue({ text: 'fetched content' }) as any;
 
     const result = await processDocsFunction(inputs, { loadLimit: 10 });
 
     expect(result).toMatchSnapshot();
     expect(readLocalFileFunction.memo).toHaveBeenCalledTimes(fileMemoHits);
-    expect(fetchUrlFunction.memo).toHaveBeenCalledTimes(fetchMemoHits);
+    expect(fetchGet.memo).toHaveBeenCalledTimes(fetchMemoHits);
   });
 
   it('should handle errors gracefully', async () => {
@@ -420,7 +356,7 @@ describe('processDocsFunction', () => {
     readLocalFileFunction.memo = jest.fn()
       .mockResolvedValueOnce('success content')
       .mockRejectedValueOnce(new Error('File not found')) as any;
-    fetchUrlFunction.memo = jest.fn().mockResolvedValue('fetched content') as any;
+    fetchGet.memo = jest.fn().mockResolvedValue({ text: 'fetched content' }) as any;
 
     const inputs = [
       'good-file.md',
@@ -463,7 +399,7 @@ describe('processDocsFunction', () => {
     }
   ])('should handle custom settings: $description', async ({ inputs, settings, expectedCount, expectedPaths }) => {
     readLocalFileFunction.memo = jest.fn().mockImplementation(async (path: string) => `content of ${path}`) as any;
-    fetchUrlFunction.memo = jest.fn().mockImplementation(async (url: string) => `content of ${url}`) as any;
+    fetchGet.memo = jest.fn().mockImplementation(async (url: string) => ({ text: `content of ${url}` })) as any;
 
     const result = await processDocsFunction(inputs, settings);
 

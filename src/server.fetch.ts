@@ -3,10 +3,11 @@ import { type ReadableStream } from 'node:stream/web';
 import { getOptions } from './options.context';
 import { formatUnknownError, log } from './logger';
 import { sanitizeMessage } from './logger.helpers';
-import { memo } from './server.caching';
+import { memo, type MemoReturn } from './server.caching';
 import { assertInputUrlWhiteListed } from './server.assertions';
 import { isUrl } from './server.helpers';
 import { type WhitelistUrl } from './options.defaults';
+import { type GlobalOptions } from './options';
 
 /**
  * Decoded payload. Can either be textual or binary data.
@@ -91,11 +92,13 @@ interface FetchResponse {
 /**
  * Set a fetch request.
  *
+ * @interface SetFetchInstance
+ *
  * @property get - Function to perform a GET request.
  * @property cancel - Function to cancel the fetch request.
  * @property status - Function to get the status of the fetch request.
  */
-interface SetFetch {
+interface SetFetchInstance {
   get: (url: string, settings?: RequestInit) => Promise<FetchResponse>;
   // post: (url: string, data: unknown) => Promise<FetchResponse>;
   cancel: () => void;
@@ -440,10 +443,9 @@ const preflight = async (
  *
  * @note
  * **Single-flight by design.** Each `setFetch()` call returns an isolated instance
- * with its own in-flight tracking (`inflight` is closure state, not module state).
+ * with its own in-flight tracking (`controller` is closure state, not module state).
  * A given instance will service **one active request at a time**:
- *   - A second `get(sameUrl)` while one is in-flight returns the same promise (de-dup).
- *   - A second `get(otherUrl)` while one is in-flight rejects with `FetchError`
+ *   - Any second `get` while one is in-flight rejects with `FetchError`
  *     ("Fetch already in progress. Create a new setFetch.").
  * Callers that need parallelism should instantiate a new `setFetch()` per request.
  *
@@ -463,13 +465,13 @@ const preflight = async (
  * This policy keeps tests deterministic and prevents accidental calls to external networks during
  * testing.
  *
- * @param {GlobalOptions} [options=getOptions()] - Configuration options for the fetch operation.
- * @returns {SetFetch} Fetch operations:
+ * @param {GlobalOptions} [options] - Configuration options for the fetch operation.
+ * @returns {SetFetchInstance} Fetch operations:
  *   - `get`: GET request callback to the specified URL.
  *   - `cancel`: Cancel callback for the fetch operation.
  *   - `status`: Callback for returning state or registering a state listener.
  */
-const setFetch = (options = getOptions()): SetFetch => {
+const setFetch = (options = getOptions()): SetFetchInstance => {
   const { mode, modeOptions, whitelist, xhrFetch } = options;
   const fixtureUrl = mode === 'test' ? modeOptions?.test?.baseUrl : undefined;
 
@@ -480,7 +482,6 @@ const setFetch = (options = getOptions()): SetFetch => {
   let controller: AbortController | undefined;
   let stream: Readable | undefined;
   let timeoutId: ReturnType<typeof setTimeout> | undefined;
-  let inflight: { key: string; promise: Promise<FetchResponse> } | undefined;
   let updatedWhitelist = whitelist.urls;
   let isTestModeFetchBlocked = false;
 
@@ -509,37 +510,6 @@ const setFetch = (options = getOptions()): SetFetch => {
         log.debug('status callback error:', formatUnknownError(error));
       }
     });
-  };
-
-  /**
-   * Prevent duplicating async tasks for the same key.
-   *
-   * @param {string} key - A unique identifier associated with the operation.
-   * @param {() => Promise<FetchResponse>} startFetch - Start the async operation and return a promise.
-   * @returns {Promise<FetchResponse>} Promise that resolves to the result of the async operation.
-   *
-   * @throws {FetchError} If an operation with the specified key is already in progress and a new
-   *     task is attempted.
-   */
-  const checkInflight = (key: string, startFetch: () => Promise<FetchResponse>): Promise<FetchResponse> => {
-    if (inflight) {
-      if (inflight.key === key) {
-        return inflight.promise;
-      }
-
-      return Promise.reject(new FetchError({
-        message: 'Fetch already in progress. Create a new setFetch.',
-        sanitize: xhrFetch.sanitizeMessages
-      }));
-    }
-
-    const promise = startFetch().finally(() => {
-      inflight = undefined;
-    });
-
-    inflight = { key, promise };
-
-    return promise;
   };
 
   /**
@@ -699,9 +669,16 @@ const setFetch = (options = getOptions()): SetFetch => {
   return {
     get: (url: string, settings: RequestInit = {}) => {
       const updatedSettings = { method: 'GET', ...(settings || {}) };
-      const key = `${updatedSettings.method}:${url}`;
 
-      return checkInflight(key, () => executeFetch(url, updatedSettings));
+      // Controller is defined for the lifetime of a request, then undefined.
+      if (controller) {
+        return Promise.reject(new FetchError({
+          message: 'Fetch already in progress. Create a new setFetch.',
+          sanitize: xhrFetch.sanitizeMessages
+        }));
+      }
+
+      return executeFetch(url, updatedSettings);
     },
     cancel: () => {
       if (state.phase !== 'loading') {
@@ -729,6 +706,23 @@ const setFetch = (options = getOptions()): SetFetch => {
   };
 };
 
+/**
+ * Set a memoized version of a fetch function and route cacheDb activation.
+ *
+ * @param _cacheNamespace - Future namespace for cacheDb
+ * @param fn - Fetch function to memoize.
+ * @param options - Global options.
+ */
+const setFetchMemo = <T>(
+  _cacheNamespace: string,
+  fn: (url: string, settings?: RequestInit, options?: GlobalOptions) => Promise<T>,
+  options = getOptions()
+): MemoReturn<[url: string, settings?: RequestInit, options?: GlobalOptions], Promise<T>> => {
+  const { resourceMemoOptions } = options;
+
+  return memo(fn, resourceMemoOptions.fetchUrl);
+};
+
 export {
   decodeStream,
   isBinaryMime,
@@ -738,10 +732,11 @@ export {
   parsePayload,
   preflight,
   setFetch,
+  setFetchMemo,
   FetchError,
   type DecodedPayload,
   type DecodedStreamResult,
   type FetchState,
   type FetchResponse,
-  type SetFetch
+  type SetFetchInstance
 };

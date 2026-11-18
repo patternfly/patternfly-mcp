@@ -367,6 +367,14 @@ const hashNormalizeValue = (value: unknown): unknown => {
     return { $regexp: value.toString() };
   }
 
+  if (typeof Headers !== 'undefined' && value instanceof Headers) {
+    const entries = Array.from(value.entries())
+      .map(([key, val]) => [hashNormalizeValue(key), hashNormalizeValue(val)])
+      .sort(([a], [b]) => normalizeSort(JSON.stringify(a), JSON.stringify(b)));
+
+    return { $headers: entries };
+  }
+
   if (value instanceof Map) {
     const entries = Array.from(value.entries())
       .map(([key, val]) => [hashNormalizeValue(key), hashNormalizeValue(val)])
