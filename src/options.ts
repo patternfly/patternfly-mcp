@@ -88,7 +88,9 @@ const SET_OPTIONS = {
   toolModules: defineOption({ cli: true })<DefaultOptions['toolModules']>(),
   version: defineOption({ cli: false })<string>(),
   client: defineOption({ cli: true, experimental: true })<DefaultOptions['client']>(),
-  contextManagement: defineOption({ cli: true, experimental: true })<DefaultOptions['contextManagement']>()
+  contextManagement: defineOption({ cli: true, experimental: true })<DefaultOptions['contextManagement']>(),
+  isCacheDb: defineOption({ cli: true, experimental: true })<boolean>(),
+  cacheDb: defineOption({ cli: true, experimental: true })<Partial<Pick<DefaultOptions['cacheDb'], 'dbPath'>>>()
 } as const;
 
 /**

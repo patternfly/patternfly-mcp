@@ -24,12 +24,14 @@ Refer to [testing standards](../CONTRIBUTING.md#testing) for project-wide requir
 
 ## 2. Testing Principles
 
+- **No `if` in tests**: Do not branch assertions or teardown with `if` inside test callbacks. Use separate `it` / `it.each` cases and unconditional `expect` calls.
+- **No custom delays**: Do not invent sleeps or polling loops to pass time. Use library specific timers, like Jest fake timers (`jest.useFakeTimers`, `jest.advanceTimersByTimeAsync`), when exercising timed code; otherwise await the real async boundary being tested.
 - **Focus on Behavior**: Test what the user (MCP client) observes. Verify that tools return the expected content and errors. See [functionality and testing](../CONTRIBUTING.md#functionality-testing) guidance.
 - **Pragmatic Typings**: Explicit `any` is allowed in tests to avoid over-modeling mocks and stubs. Avoid "type threading" in tests; do not attempt to perfectly type every mock. Focus on validating observable behavior. Use lightweight local type aliases if needed.
 - **Don't Test Dependencies**: Assume `@patternfly` packages and the MCP SDK work as intended. Test our integration and custom logic.
 - **Reproducers Required**: Every bug fix must include a test case that reproduces the issue and verifies the fix.
 - **Suggestive Failure**: Tools should be tested for "suggestive failure". If a resource is not found, the tool should attempt to suggest the closest match using available metadata or fuzzy matching.
-  
+
   **Test Example:**
   ```typescript
   it('returns suggestions for misspelled component name', async () => {

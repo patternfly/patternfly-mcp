@@ -56,6 +56,13 @@ describe('parseCliOptions', () => {
       })
     },
     {
+      description: 'with bare --cache-db flag when registered as experimental',
+      args: ['node', 'script.js', '--cache-db'],
+      expectedOptions: expect.objectContaining({
+        isCacheDb: false
+      })
+    },
+    {
       description: 'with --http and --port',
       args: ['node', 'script.js', '--http', '--port', '6000'],
       expectedOptions: expect.objectContaining({
@@ -228,6 +235,26 @@ describe('parseCliOptions', () => {
       expectedExperimental: ['pluginIsolation']
     },
     {
+      description: 'applies --experimental-cache-db without path argument',
+      args: ['node', 'cli', '--experimental-cache-db'],
+      expectedOptions: expect.objectContaining({
+        cacheDb: expect.objectContaining({
+          dbPath: ':memory:'
+        })
+      }),
+      expectedExperimental: ['cacheDb']
+    },
+    {
+      description: 'applies --experimental-cache-db with custom path argument',
+      args: ['node', 'cli', '--experimental-cache-db', './data/custom.db'],
+      expectedOptions: expect.objectContaining({
+        cacheDb: expect.objectContaining({
+          dbPath: './data/custom.db'
+        })
+      }),
+      expectedExperimental: ['cacheDb']
+    },
+    {
       description: 'dedupes repeated experimental CLI flags',
       args: ['node', 'cli', '--experimental-plugin-isolation', 'none', '--experimental-plugin-isolation', 'strict'],
       experimentalOptions: new Set<any>(['pluginIsolation']),
@@ -305,6 +332,29 @@ describe('parseProgrammaticOptions', () => {
       input: { client: true },
       expectedOptions: expect.not.objectContaining({ client: true }),
       expectedExperimental: []
+    },
+    {
+      description: 'ignores direct isCacheDb key registered as experimental',
+      input: { isCacheDb: true },
+      expectedOptions: expect.not.objectContaining({ isCacheDb: true }),
+      expectedExperimental: []
+    },
+    {
+      description: 'maps experimentalIsCacheDb programmatic option when registered',
+      input: { experimentalIsCacheDb: true },
+      expectedOptions: expect.objectContaining({
+        isCacheDb: true
+      }),
+      expectedExperimental: ['isCacheDb']
+    },
+    {
+      description: 'maps experimentalIsCacheDb and experimentalCacheDb programmatic options when registered',
+      input: { experimentalIsCacheDb: true, experimentalCacheDb: { dbPath: '/custom/pfmcp.db' } },
+      expectedOptions: expect.objectContaining({
+        isCacheDb: true,
+        cacheDb: { dbPath: '/custom/pfmcp.db' }
+      }),
+      expectedExperimental: ['isCacheDb', 'cacheDb']
     },
     {
       description: 'removes experimental-prefixed keys that are not registered',
