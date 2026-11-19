@@ -92,7 +92,7 @@ Our roadmap focuses on expanding the server's reach and providing a more integra
 #### In-progress
 
 - **Dynamic MCP collection and resource invalidation and change notifications**: Emitting `sendResourceListChanged` notifications to connected MCP clients and invalidating memoized resource index caches when asynchronous or optional collections finish hydrating.
-- **SQLite persistence layer (opt-in)**: Leveraging **Node.js 22+** built-in SQLite capabilities to provide an optional persistence layer for up-to-date library records and fast server startup.
+- **SQLite persistence layer (opt-in)**: Leveraging **Node.js 24+** built-in SQLite capabilities (`--experimental-cache-db`, see [experimental settings](./experimental.md#cachedb)) to provide an optional persistence layer for up-to-date library records and fast server startup.
 - **PatternFly API crawler hardening**: Crawler throughput controls, quality filtering, and incremental crawl resume.
 
 #### In-planning and under review
