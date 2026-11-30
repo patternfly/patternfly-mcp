@@ -777,4 +777,53 @@ describe('setFetch', () => {
 
     memoSpy.mockRestore();
   });
+
+  it('should allow overriding memoOptions when cacheDb is disabled', () => {
+    const memoSpy = jest.spyOn(serverCaching, 'memo');
+    const customMemoOptions = { cacheLimit: 5, cacheErrors: true };
+
+    setFetch({ memoOptions: customMemoOptions });
+
+    expect(memoSpy).toHaveBeenCalledWith(
+      expect.any(Function),
+      customMemoOptions
+    );
+
+    memoSpy.mockRestore();
+  });
+
+  it('should use createDb.memo and memoSettledAdapter when cacheDb is enabled', async () => {
+    const options = {
+      ...getOptions(),
+      cacheDb: {
+        ...getOptions().cacheDb,
+        enabled: true,
+        dbPath: ':memory:'
+      }
+    };
+
+    (global.fetch as jest.Mock).mockResolvedValue({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      headers: {
+        get: (name: string) => (name === 'content-type' ? 'text/plain' : null)
+      },
+      body: new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('persisted fetch response'));
+          controller.close();
+        }
+      })
+    });
+
+    const { get } = setFetch(undefined, options as any);
+    const result = await get.memo('https://patternfly.org/persisted.txt');
+
+    expect(result).toEqual(expect.objectContaining({
+      type: 'text',
+      status: 200,
+      data: 'persisted fetch response'
+    }));
+  });
 });

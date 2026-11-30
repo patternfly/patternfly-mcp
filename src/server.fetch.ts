@@ -7,6 +7,8 @@ import { memo, type MemoOptions, type MemoReturn } from './server.caching';
 import { assertInputUrlWhiteListed } from './server.assertions';
 import { isPlainObject, isUrl } from './server.helpers';
 import { type WhitelistUrl } from './options.defaults';
+import { memoSettledAdapter } from './server.cachingAdapter';
+import { createDb } from './server.db';
 
 /**
  * Decoded payload. Can either be textual or binary data.
@@ -486,7 +488,7 @@ const preflight = async (
  *   - `status`: Callback for returning state or registering a state listener.
  */
 const setFetch = ({ memoOptions }: SetFetchSettings = {}, options = getOptions()): SetFetchInstance => {
-  const { mode, modeOptions, resourceMemoOptions, whitelist, xhrFetch } = options;
+  const { mode, modeOptions, resourceMemoOptions, whitelist, xhrFetch, cacheDb } = options;
   const fixtureUrl = mode === 'test' ? modeOptions?.test?.baseUrl : undefined;
 
   const state: FetchState = { phase: 'idle', progress: 0, bytesReceived: 0 };
@@ -721,7 +723,19 @@ const setFetch = ({ memoOptions }: SetFetchSettings = {}, options = getOptions()
 
   let fetchMemoOptions: MemoOptions<[url: string, settings?: RequestInit], Promise<FetchResponse>> | undefined = resourceMemoOptions.fetchUrl;
 
-  if (isPlainObject(memoOptions)) {
+  if (cacheDb.enabled) {
+    fetchMemoOptions = {
+      cache: memoSettledAdapter<unknown, Promise<FetchResponse>>(
+        createDb.memo(cacheDb.dbPath, options).memoStore('fetch_get', {
+          expire: resourceMemoOptions.fetchUrl?.persistExpire
+        }),
+        {
+          ...resourceMemoOptions.fetchUrl,
+          expire: resourceMemoOptions.fetchUrl?.persistExpire
+        }
+      )
+    };
+  } else if (isPlainObject(memoOptions)) {
     fetchMemoOptions = memoOptions;
   }
 
