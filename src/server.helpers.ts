@@ -391,14 +391,20 @@ const hashNormalizeValue = (value: unknown): unknown => {
     return { $set: items };
   }
 
-  if (isPlainObject(value)) {
-    const rec = value as Record<string, unknown>;
+  if (typeof value === 'object') {
+    const rec = value as Record<PropertyKey, unknown>;
+    const symbols = Object.getOwnPropertySymbols(rec);
 
-    return Object.fromEntries(
-      Object.keys(rec)
+    if (isPlainObject(value) || symbols.length > 0) {
+      const stringEntries = Object.keys(rec)
         .sort(normalizeSort)
-        .map(key => [key, hashNormalizeValue(rec[key])])
-    );
+        .map(key => [key, hashNormalizeValue(rec[key])]);
+      const symbolEntries = symbols
+        .map(sym => [String(sym), hashNormalizeValue(rec[sym])])
+        .sort(([a], [b]) => normalizeSort(a, b));
+
+      return Object.fromEntries([...stringEntries, ...symbolEntries]);
+    }
   }
 
   return value;
