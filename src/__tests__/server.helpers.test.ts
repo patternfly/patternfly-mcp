@@ -343,6 +343,20 @@ describe('generateHash', () => {
       expectedUndefined: false
     },
     {
+      description: 'headers, same entries',
+      value: new Headers({ 'Accept-Language': 'en', 'X-Custom': '1' }),
+      comparisonValue: new Headers({ 'X-Custom': '1', 'accept-language': 'en' }),
+      expectedComparison: true,
+      expectedUndefined: false
+    },
+    {
+      description: 'headers, different values',
+      value: new Headers({ 'Accept-Language': 'en' }),
+      comparisonValue: new Headers({ 'Accept-Language': 'fr' }),
+      expectedComparison: false,
+      expectedUndefined: false
+    },
+    {
       description: 'map, same order',
       value: new Map([['lorem', 1], ['ipsum', 2]]),
       comparisonValue: new Map([['lorem', 1], ['ipsum', 2]]),

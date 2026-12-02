@@ -20,6 +20,10 @@ exports[`generateHash should generate a consistent hash, error 1`] = `"231aa2757
 
 exports[`generateHash should generate a consistent hash, function 1`] = `"adf4394f45bb2dee237a9c9dadc2883a31ae7b18"`;
 
+exports[`generateHash should generate a consistent hash, headers, different values 1`] = `"5e34c28950714843dc081f5d4a34ba9f75db47d3"`;
+
+exports[`generateHash should generate a consistent hash, headers, same entries 1`] = `"d20ffc85b564e5db59b176f2576b145d9983a384"`;
+
 exports[`generateHash should generate a consistent hash, map of objects, reversed order 1`] = `"d7534cc9388daa961fe01876d91a001b9d02bf1d"`;
 
 exports[`generateHash should generate a consistent hash, map of objects, same order 1`] = `"d7534cc9388daa961fe01876d91a001b9d02bf1d"`;

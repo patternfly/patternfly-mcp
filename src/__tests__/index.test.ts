@@ -8,7 +8,12 @@ import { runServer } from '../server';
 // Mock dependencies
 jest.mock('../options');
 jest.mock('../options.parser');
-jest.mock('../options.context');
+jest.mock('../options.context', () => ({
+  ...jest.requireActual('../options.context'),
+  getSessionOptions: jest.fn(),
+  runWithSession: jest.fn(),
+  setOptions: jest.fn()
+}));
 jest.mock('../server');
 jest.mock('../server.tools');
 

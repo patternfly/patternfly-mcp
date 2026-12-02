@@ -7,7 +7,7 @@ import {
 import { formatUnknownError, log } from './logger';
 import { processDocsFunction } from './server.getResources';
 import { memo } from './server.caching';
-import { setFetch } from './server.fetch';
+import { fetchGet } from './server.fetchGet';
 import { deferTask } from './server.task';
 import { isPlainObject, joinUrl, timeoutFunction } from './server.helpers';
 import {
@@ -207,31 +207,30 @@ const DEFERRED_API_CATEGORIES = new Set<string>([
 const MIN_API_QUALITY_THRESHOLD = 0.95;
 
 /**
- * Majority confirmation, is the API live and healthy?
+ * Best-effort majority confirmation, is the API live and healthy?
+ *
+ * @note Behavior:
+ * - Timing has been chosen to help with initial collection loading
+ * - Once `probeHealth()` returns, any delayed responses cannot change
+ *     the confirmation.
  *
  * @param options - Global options.
  * @returns `true` if 2 of 3 probes INCLUDING the last attempt confirms the API is live and healthy, otherwise `false`.
  */
 const probeHealth = async (options = getOptions()): Promise<boolean> => {
   const { base } = options.patternflyOptions.api;
-  const { get } = setFetch();
   let successCount = 0;
-  let isLastSuccess = false;
+  let isLastSuccess = true;
 
   log.debug('Checking PatternFly API heartbeat.');
 
   const check = async () => {
-    isLastSuccess = false;
+    const response = await fetchGet(base, { method: 'HEAD' });
 
-    try {
-      const response = await get(base, { method: 'HEAD' });
-
-      if (response.status < 400) {
-        successCount += 1;
-        isLastSuccess = true;
-      }
-    } catch {
-      isLastSuccess = false;
+    if (response.status < 400) {
+      successCount += 1;
+    } else {
+      throw new Error(`API returned status ${response.status}`);
     }
   };
 
@@ -244,7 +243,7 @@ const probeHealth = async (options = getOptions()): Promise<boolean> => {
   try {
     await task.start();
   } catch {
-    // Handled by continueOnError
+    isLastSuccess = false;
   }
 
   return successCount >= 2 && isLastSuccess;

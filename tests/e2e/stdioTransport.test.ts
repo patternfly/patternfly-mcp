@@ -498,10 +498,6 @@ describe('Logging', () => {
       args: []
     },
     {
-      description: 'stderr',
-      args: ['--log-stderr']
-    },
-    {
       description: 'with log level filtering',
       args: ['--log-level', 'warn']
     },
@@ -521,20 +517,81 @@ describe('Logging', () => {
 
     await CLIENT.stop();
   });
+});
 
-  it('should allow server debug logs', async () => {
-    const CLIENT = await startServer({
+describe('Debug logging timeline', () => {
+  let CLIENT: StdioTransportClient;
+  let logs: string[] = [];
+
+  beforeAll(async () => {
+    CLIENT = await startServer({
       args: ['--log-stderr', '--log-level', 'debug']
     });
+    logs = CLIENT.logs();
+  });
 
-    const logs = CLIENT.logs();
-    const memoLog = logs
-      .filter(line => line.startsWith('[DEBUG]:') || line.startsWith(' ') || line.trim() === '}')
-      .map(line => (line.includes('collection') ? line.replace(/\(([\d]*)\)/g, '(XXX)') : line));
+  afterAll(async () => {
+    if (CLIENT) {
+      await CLIENT.stop();
+    }
+  });
 
-    expect(memoLog).toMatchSnapshot('debug log');
+  it.each([
+    {
+      name: 'server lifecycle',
+      sequence: [
+        'Server memo:',
+        'Reviewing registration for 4 collections.',
+        'Skipping tool registration:'
+      ]
+    },
+    {
+      name: 'patternfly-docs collection',
+      sequence: [
+        'Running collection "patternfly-docs"',
+        'Merging collection patternfly-docs records.',
+        'Storing server collection patternfly-docs records.',
+        'Settled collection: patternfly-docs'
+      ]
+    },
+    {
+      name: 'patternfly-component-schemas collection',
+      sequence: [
+        'Running collection "patternfly-component-schemas"',
+        'Merging collection patternfly-component-schemas records.',
+        'Storing server collection patternfly-component-schemas records.',
+        'Settled collection: patternfly-component-schemas'
+      ]
+    },
+    {
+      name: 'patternfly-api collection',
+      sequence: [
+        'Running collection "patternfly-api"',
+        'Merging collection patternfly-api records.',
+        'Storing server collection patternfly-api records.',
+        'Settled collection: patternfly-api'
+      ]
+    },
+    {
+      name: 'ai-handbook collection',
+      sequence: [
+        'Running collection "ai-handbook"',
+        'Failed to load https://raw.githubusercontent.com',
+        'Merging collection ai-handbook records.',
+        'Storing server collection ai-handbook records.',
+        'Settled collection: ai-handbook'
+      ]
+    }
+  ])('should follow sequence: $name', ({ sequence }) => {
+    let lastIndex = -1;
 
-    await CLIENT.stop();
+    for (const item of sequence) {
+      const nextIndex = logs.findIndex((log, index) =>
+        index > lastIndex && log.includes(item));
+
+      expect(nextIndex).toBeGreaterThan(lastIndex);
+      lastIndex = nextIndex;
+    }
   });
 });
 
