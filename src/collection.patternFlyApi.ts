@@ -207,11 +207,12 @@ const DEFERRED_API_CATEGORIES = new Set<string>([
 const MIN_API_QUALITY_THRESHOLD = 0.95;
 
 /**
- * Majority confirmation, is the API live and healthy?
+ * Best-effort majority confirmation, is the API live and healthy?
  *
- * @note This is a simple majority confirmation on purpose:
+ * @note Behavior:
  * - Timing has been chosen to help with initial collection loading
- * - If a response fails to return in time it's skipped
+ * - Once `probeHealth()` returns, any delayed responses cannot change
+ *     the confirmation.
  *
  * @param options - Global options.
  * @returns `true` if 2 of 3 probes INCLUDING the last attempt confirms the API is live and healthy, otherwise `false`.
@@ -219,22 +220,17 @@ const MIN_API_QUALITY_THRESHOLD = 0.95;
 const probeHealth = async (options = getOptions()): Promise<boolean> => {
   const { base } = options.patternflyOptions.api;
   let successCount = 0;
-  let isLastSuccess = false;
+  let isLastSuccess = true;
 
   log.debug('Checking PatternFly API heartbeat.');
 
   const check = async () => {
-    isLastSuccess = false;
+    const response = await fetchGet(base, { method: 'HEAD' });
 
-    try {
-      const response = await fetchGet(base, { method: 'HEAD' });
-
-      if (response.status < 400) {
-        successCount += 1;
-        isLastSuccess = true;
-      }
-    } catch {
-      isLastSuccess = false;
+    if (response.status < 400) {
+      successCount += 1;
+    } else {
+      throw new Error(`API returned status ${response.status}`);
     }
   };
 
@@ -247,7 +243,7 @@ const probeHealth = async (options = getOptions()): Promise<boolean> => {
   try {
     await task.start();
   } catch {
-    // Handled by continueOnError
+    isLastSuccess = false;
   }
 
   return successCount >= 2 && isLastSuccess;
