@@ -441,6 +441,20 @@ describe('generateHash', () => {
       expectedUndefined: false
     },
     {
+      description: 'object with symbol properties, same symbol description',
+      value: { [Symbol('id')]: 'alpha', lorem: 'ipsum' },
+      comparisonValue: { lorem: 'ipsum', [Symbol('id')]: 'alpha' },
+      expectedComparison: true,
+      expectedUndefined: false
+    },
+    {
+      description: 'object with symbol properties, different symbol description',
+      value: { [Symbol('id-1')]: true },
+      comparisonValue: { [Symbol('id-2')]: true },
+      expectedComparison: false,
+      expectedUndefined: false
+    },
+    {
       description: 'circular reference',
       value: (() => {
         const obj: any = {};

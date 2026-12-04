@@ -50,6 +50,10 @@ exports[`generateHash should generate a consistent hash, number, negative zero 1
 
 exports[`generateHash should generate a consistent hash, number, negative zero inside array 1`] = `"5437d2bd40f9815cc024cc0978053e1de30eff8f"`;
 
+exports[`generateHash should generate a consistent hash, object with symbol properties, different symbol description 1`] = `"6952f6be1013807175ec268b4c581f401db1a234"`;
+
+exports[`generateHash should generate a consistent hash, object with symbol properties, same symbol description 1`] = `"52d3637ccceadd3a07c5bee6f8028176f824c72c"`;
+
 exports[`generateHash should generate a consistent hash, plain object 1`] = `"f6c24541e7d20e6c541a08c6c51f39163d414361"`;
 
 exports[`generateHash should generate a consistent hash, plain object with nested values, reversed order 1`] = `"db24bc1ae2d7f644dac2582d96a2bafa13a81e80"`;
