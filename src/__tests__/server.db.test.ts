@@ -17,8 +17,8 @@ import { DEFAULT_OPTIONS } from '../options.defaults';
 describeSkip(envNodeVersion >= 24)('createDb', () => {
   let dbInstance: DbInstance;
 
-  beforeEach(() => {
-    dbInstance = createDb(':memory:');
+  beforeEach(async () => {
+    dbInstance = await createDb(':memory:');
   });
 
   afterEach(() => {
@@ -229,16 +229,16 @@ describeSkip(envNodeVersion >= 24)('createDb file-backed persistence & self-heal
     }
   });
 
-  it('should persist data across separate createDb instances pointing to same file', () => {
+  it('should persist data across separate createDb instances pointing to same file', async () => {
     const dbFile = join(testDir, 'test.db');
 
-    const dbInstance1 = createDb(dbFile);
+    const dbInstance1 = await createDb(dbFile);
     const store1 = dbInstance1.memoStore<string>('persist_ns');
 
     store1.set('key1', { status: 'fulfilled', value: 'persisted_val' });
     dbInstance1.close();
 
-    const dbInstance2 = createDb(dbFile);
+    const dbInstance2 = await createDb(dbFile);
     const store2 = dbInstance2.memoStore<string>('persist_ns');
 
     expect(store2.has('key1')).toBe(true);
@@ -246,12 +246,12 @@ describeSkip(envNodeVersion >= 24)('createDb file-backed persistence & self-heal
     dbInstance2.close();
   });
 
-  it('should forward custom options to resolveCacheDbPath when opening a directory path', () => {
+  it('should forward custom options to resolveCacheDbPath when opening a directory path', async () => {
     const customOptions = {
       ...DEFAULT_OPTIONS,
       cacheDb: { ...DEFAULT_OPTIONS.cacheDb, dbDefaultFilename: 'custom-forwarded.db' }
     } as any;
-    const dbInstance = createDb(`${testDir}/`, customOptions);
+    const dbInstance = await createDb(`${testDir}/`, customOptions);
 
     expect(dbInstance.db.isOpen).toBe(true);
     expect(existsSync(join(testDir, 'custom-forwarded.db'))).toBe(true);
@@ -259,12 +259,12 @@ describeSkip(envNodeVersion >= 24)('createDb file-backed persistence & self-heal
     dbInstance.close();
   });
 
-  it('should quarantine corrupted file on startup and recreate fresh healthy database', () => {
+  it('should quarantine corrupted file on startup and recreate fresh healthy database', async () => {
     const dbFile = join(testDir, 'corrupted.db');
 
     writeFileSync(dbFile, 'GARBAGE_HEADER_CORRUPTING_SQLITE_FORMAT');
 
-    const dbInstance = createDb(dbFile);
+    const dbInstance = await createDb(dbFile);
 
     expect(dbInstance).toBeDefined();
     expect(dbInstance.db.isOpen).toBe(true);
@@ -278,9 +278,9 @@ describeSkip(envNodeVersion >= 24)('createDb file-backed persistence & self-heal
     dbInstance.close();
   });
 
-  it('should rethrow transient lock error without quarantining a healthy database', () => {
+  it('should rethrow transient lock error without quarantining a healthy database', async () => {
     const dbFile = join(testDir, 'locked.db');
-    const dbInstance1 = createDb(dbFile);
+    const dbInstance1 = await createDb(dbFile);
 
     dbInstance1.memoStore('test').set('k', { status: 'fulfilled', value: 'v' });
     dbInstance1.close();
@@ -289,19 +289,19 @@ describeSkip(envNodeVersion >= 24)('createDb file-backed persistence & self-heal
       throw new Error('database is locked');
     });
 
-    expect(() => createDb(dbFile)).toThrow('database is locked');
+    await expect(createDb(dbFile)).rejects.toThrow('database is locked');
     spy.mockRestore();
 
     expect(existsSync(dbFile)).toBe(true);
     expect(readdirSync(testDir).filter(fileName => fileName.includes('.corrupt.')).length).toBe(0);
 
-    const dbInstance2 = createDb(dbFile);
+    const dbInstance2 = await createDb(dbFile);
 
     expect(dbInstance2.memoStore('test').get('k')).toEqual({ status: 'fulfilled', value: 'v' });
     dbInstance2.close();
   });
 
-  it('should close open db handle, quarantine database, and recover when integrity check fails', () => {
+  it('should close open db handle, quarantine database, and recover when integrity check fails', async () => {
     const dbFile = join(testDir, 'schema_corrupt.db');
     const rawDb = new DatabaseSync(dbFile);
 
@@ -310,7 +310,7 @@ describeSkip(envNodeVersion >= 24)('createDb file-backed persistence & self-heal
     rawDb.exec('CREATE VIEW memo_cache AS SELECT * FROM items;');
     rawDb.close();
 
-    const dbInstance = createDb(dbFile);
+    const dbInstance = await createDb(dbFile);
 
     expect(dbInstance).toBeDefined();
     expect(dbInstance.db.isOpen).toBe(true);
@@ -322,9 +322,9 @@ describeSkip(envNodeVersion >= 24)('createDb file-backed persistence & self-heal
     dbInstance.close();
   });
 
-  it('should recreate the database file and re-prepare statements if deleted while open', () => {
+  it('should recreate the database file and re-prepare statements if deleted while open', async () => {
     const dbFile = join(testDir, 'nested', 'recreate.db');
-    const dbInstance = createDb(dbFile);
+    const dbInstance = await createDb(dbFile);
     const store = dbInstance.memoStore<string>('live_ns');
 
     store.set('key1', { status: 'fulfilled', value: 'initial' });
@@ -345,9 +345,9 @@ describeSkip(envNodeVersion >= 24)('createDb file-backed persistence & self-heal
     dbInstance.close();
   });
 
-  it('should recover on subsequent operations if the first recreation attempt fails', () => {
+  it('should recover on subsequent operations if the first recreation attempt fails', async () => {
     const dbFile = join(testDir, 'recreate_retry.db');
-    const dbInstance = createDb(dbFile);
+    const dbInstance = await createDb(dbFile);
     const store = dbInstance.memoStore<string>('retry_ns');
 
     store.set('key1', { status: 'fulfilled', value: 'initial' });
@@ -369,15 +369,15 @@ describeSkip(envNodeVersion >= 24)('createDb file-backed persistence & self-heal
     dbInstance.close();
 
     // Verify the write persisted to disk on the newly recreated file
-    const reopenedDb = createDb(dbFile);
+    const reopenedDb = await createDb(dbFile);
 
     expect(reopenedDb.memoStore<string>('retry_ns').get('key2')).toEqual({ status: 'fulfilled', value: 'recovered' });
     reopenedDb.close();
   });
 
-  it('should not recreate the database file on disk when checkpoint or close is called on a deleted db', () => {
+  it('should not recreate the database file on disk when checkpoint or close is called on a deleted db', async () => {
     const dbFile = join(testDir, 'deleted_on_close.db');
-    const dbInstance = createDb(dbFile);
+    const dbInstance = await createDb(dbFile);
     const store = dbInstance.memoStore<string>('del_ns');
 
     store.set('key', { status: 'fulfilled', value: 'val' });
@@ -418,7 +418,7 @@ describeSkip(envNodeVersion >= 24)('createDb memoSettledAdapter integration & co
     const dbFile = join(testDir, 'cache.db');
 
     // Session 1: Write and persist to SQLite
-    dbInstance = createDb(dbFile);
+    dbInstance = await createDb(dbFile);
     const store1 = dbInstance.memoStore<string>('fetch_urls');
     const worker1 = jest.fn(async (url: string) => `content for ${url}`);
     const memoized1 = memo(worker1, {
@@ -442,7 +442,7 @@ describeSkip(envNodeVersion >= 24)('createDb memoSettledAdapter integration & co
     dbInstance.close();
 
     // Session 2: Cold boot restart with separate DB and memo instance
-    const dbInstance2 = createDb(dbFile);
+    const dbInstance2 = await createDb(dbFile);
     const store2 = dbInstance2.memoStore<string>('fetch_urls');
     const worker2 = jest.fn(async (url: string) => `content for ${url}`);
     const memoized2 = memo(worker2, {
@@ -465,7 +465,7 @@ describeSkip(envNodeVersion >= 24)('createDb memoSettledAdapter integration & co
 
     jest.setSystemTime(mockSystemTime);
 
-    dbInstance = createDb(':memory:');
+    dbInstance = await createDb(':memory:');
     const store = dbInstance.memoStore<string>('isolated_ns', { expire: 50 });
     const memoized = memo(async (id: string) => `data-${id}`, {
       cache: memoSettledAdapter<unknown, Promise<string>>(store)
@@ -496,15 +496,15 @@ describeSkip(envNodeVersion >= 24)('createDb.memo', () => {
     createDb.memo.clear();
   });
 
-  it('should return identical DbInstance for identical database path', () => {
-    const db = createDb.memo(':memory:');
-    const nextDb = createDb.memo(':memory:');
+  it('should return identical DbInstance for identical database path', async () => {
+    const db = await createDb.memo(':memory:');
+    const nextDb = await createDb.memo(':memory:');
 
     expect(db).toBe(nextDb);
   });
 
-  it('should evict entries from memo cache when clear() is called without forcibly closing open connections', () => {
-    const db = createDb.memo(':memory:');
+  it('should evict entries from memo cache when clear() is called without forcibly closing open connections', async () => {
+    const db = await createDb.memo(':memory:');
 
     expect(db.db.isOpen).toBe(true);
 
@@ -514,7 +514,7 @@ describeSkip(envNodeVersion >= 24)('createDb.memo', () => {
     expect(db.db.isOpen).toBe(true);
 
     // Subsequent call returns a fresh instance
-    const nextDb = createDb.memo(':memory:');
+    const nextDb = await createDb.memo(':memory:');
 
     expect(nextDb).not.toBe(db);
 
@@ -525,11 +525,11 @@ describeSkip(envNodeVersion >= 24)('createDb.memo', () => {
   it('should close evicted DbInstance via onCacheRollout when cacheLimit is exceeded', async () => {
     jest.useFakeTimers();
 
-    const db = createDb.memo(':memory:');
+    const db = await createDb.memo(':memory:');
 
     expect(db.db.isOpen).toBe(true);
 
-    const nextDb = createDb.memo(':memory:', {
+    const nextDb = await createDb.memo(':memory:', {
       ...DEFAULT_OPTIONS,
       cacheDb: { ...DEFAULT_OPTIONS.cacheDb, busyTimeoutMs: 1000 }
     });

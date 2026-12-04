@@ -469,7 +469,7 @@ const runServer = async (options: ServerOptions = getOptions(), settings: Server
     if (options?.cacheDb?.enabled) {
       log.info(`Persistent cache enabled (${options.cacheDb.dbPath})`);
       // Initialize connection handle and verify schema/integrity early on startup
-      dbInstance = createDb?.memo?.(options.cacheDb.dbPath, options);
+      dbInstance = await createDb?.memo?.(options.cacheDb.dbPath, options);
     }
 
     // Compose collections after logging is set up.

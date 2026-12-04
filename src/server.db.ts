@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, renameSync, rmSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { type DatabaseSync } from 'node:sqlite';
 import { formatUnknownError, log } from './logger';
 import { createDbMemoStore, initMemoCacheTable, type DbMemoStoreOptions } from './server.dbMemoStore';
 import { memo, type MemoMapLike } from './server.caching';
@@ -136,11 +136,19 @@ const quarantineCorruptDb = (filePath: string): string => {
 /**
  * Open and configure a DatabaseSync instance with standard PRAGMAs.
  *
- * @param resolvedPath - Filesystem path or {@link IN_MEMORY_DB}.
- * @param busyTimeout - Milliseconds to wait before throwing SQLITE_BUSY.
+ * @note This function is purposefully designed to not be exported.
+ *
+ * @param params - Parameters for opening the database.
+ * @param params.dbConstructor - DatabaseSync constructor.
+ * @param params.resolvedPath - Filesystem path or {@link IN_MEMORY_DB}.
+ * @param params.busyTimeoutMs - Milliseconds to wait before throwing SQLITE_BUSY.
  * @returns Open DatabaseSync instance.
  */
-const openDatabase = (resolvedPath: string, busyTimeout: number): DatabaseSync => {
+const openDatabase = ({
+  dbConstructor,
+  resolvedPath,
+  busyTimeoutMs
+}: { dbConstructor: typeof DatabaseSync; resolvedPath: string, busyTimeoutMs: number }): DatabaseSync => {
   if (resolvedPath !== IN_MEMORY_DB) {
     const parentDir = dirname(resolvedPath);
 
@@ -149,13 +157,13 @@ const openDatabase = (resolvedPath: string, busyTimeout: number): DatabaseSync =
     }
   }
 
-  const db = new DatabaseSync(resolvedPath);
+  const db = new dbConstructor(resolvedPath);
 
   log.debug(`Opening SQLite database (${resolvedPath})`);
 
   try {
     db.exec(`
-      PRAGMA busy_timeout = ${busyTimeout};
+      PRAGMA busy_timeout = ${busyTimeoutMs};
       PRAGMA journal_mode = WAL;
       PRAGMA synchronous = NORMAL;
       PRAGMA foreign_keys = ON;
@@ -177,21 +185,25 @@ const openDatabase = (resolvedPath: string, busyTimeout: number): DatabaseSync =
 /**
  * Create and configure an SQLite database instance.
  *
+ * @note Once Node.js 22 support is dropped we can move the sqlite import to the top of
+ * the file, and convert the function back to being synchronous.
+ *
  * @param database - File path or {@link IN_MEMORY_DB}.
  * @param {GlobalOptions}[options] - Optional configuration options for the DB instance.
  * @returns Configured DbInstance.
  */
-const createDb = (database: string = IN_MEMORY_DB, options: GlobalOptions = getOptions()): DbInstance => {
+const createDb = async (database: string = IN_MEMORY_DB, options: GlobalOptions = getOptions()): Promise<DbInstance> => {
+  const { DatabaseSync: dbConstructor } = await import('node:sqlite');
   const { busyTimeoutMs } = options.cacheDb;
   const resolvedPath = resolveCacheDbPath(database, options);
   let db: DatabaseSync;
 
   try {
-    db = openDatabase(resolvedPath, busyTimeoutMs);
+    db = openDatabase({ dbConstructor, resolvedPath, busyTimeoutMs });
   } catch (error) {
     if (resolvedPath !== IN_MEMORY_DB && existsSync(resolvedPath) && isCorruptDbError(error)) {
       quarantineCorruptDb(resolvedPath);
-      db = openDatabase(resolvedPath, busyTimeoutMs);
+      db = openDatabase({ dbConstructor, resolvedPath, busyTimeoutMs });
     } else {
       throw error;
     }
@@ -202,7 +214,7 @@ const createDb = (database: string = IN_MEMORY_DB, options: GlobalOptions = getO
       log.warn(`SQLite database file missing on disk, recreating (${resolvedPath})`);
 
       try {
-        const nextDb = openDatabase(resolvedPath, busyTimeoutMs);
+        const nextDb = openDatabase({ dbConstructor, resolvedPath, busyTimeoutMs });
 
         db.close();
         db = nextDb;

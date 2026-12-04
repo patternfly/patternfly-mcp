@@ -727,9 +727,10 @@ const setFetchMemo = <T>(
       fn,
       {
         cache: memoSettledAdapter<unknown, Promise<T>>(
-          createDb.memo(cacheDb.dbPath, options).memoStore(cacheNamespace, {
-            expire: resourceMemoOptions.fetchUrl?.persistExpire
-          }),
+          createDb.memo(cacheDb.dbPath, options)
+            .then(db => db.memoStore(cacheNamespace, {
+              expire: resourceMemoOptions.fetchUrl?.persistExpire
+            })),
           {
             ...options.resourceMemoOptions.fetchUrl,
             expire: resourceMemoOptions.fetchUrl?.persistExpire
