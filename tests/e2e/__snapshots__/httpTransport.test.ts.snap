@@ -1,5 +1,7 @@
 // Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
 
+exports[`Builtin resources, HTTP transport should read a doc through a template: uri match 1`] = `"patternfly://docs/d671840f3efb803ca13df9eb8178cb7f42cc3868"`;
+
 exports[`Builtin resources, HTTP transport should read meta resources, patternfly-components-meta 1`] = `
 {
   "mimeType": "text/markdown",
@@ -121,9 +123,9 @@ exports[`Builtin tools, HTTP transport should return expected markdown structure
   "usePatternFlyDocs" resource parameter "name" and "URLs"
     - **Name**: button
     - **URLs**:
-      - [Button - (v6) - Design Guidelines for the button component.](https://raw.githubusercontent.com/patternfly/patternfly-org/73cec7b0348e1d49458c961896017340c55b7125/packages/documentation-site/patternfly-docs/content/components/button/button.md)
-      - [Button - (v6) - Accessibility for the button component.](https://raw.githubusercontent.com/patternfly/patternfly-org/73cec7b0348e1d49458c961896017340c55b7125/packages/documentation-site/patternfly-docs/content/components/accessibility/button/button.md)
-      - [Button - (v6) - Examples for the button component.](https://raw.githubusercontent.com/patternfly/patternfly-react/75b6b802bd91ee4bd622bfb0d7986747a2c36110/packages/react-core/src/components/Button/examples/Button.md)
+      - [Button - (v6) - Design Guidelines for the button component.](https://raw.githubusercontent.com/patternfly/patternfly-org/7637a02a651895ca568938e71621ecc717224e44/packages/documentation-site/patternfly-docs/content/components/button/button.md)
+      - [Button - (v6) - Accessibility for the button component.](https://raw.githubusercontent.com/patternfly/patternfly-org/7637a02a651895ca568938e71621ecc717224e44/packages/documentation-site/patternfly-docs/content/components/accessibility/button/button.md)
+      - [Button - (v6) - Examples for the button component.](https://raw.githubusercontent.com/patternfly/patternfly-react/1e30dc0d1c22f5209ed257ae05326549cbb5efba/packages/react-core/src/components/Button/examples/Button.md)
       - [Button CSS - (v6) - PatternFly variables and tokens for Button CSS.](https://api.patternfly.org/api/v6/components/button/css)
       - [Button ARIA Disabled - (v6) - PatternFly examples and demos for Button ARIA Disabled.](https://api.patternfly.org/api/v6/components/button/react/examples/ButtonAriaDisabled)
       - [Button Block - (v6) - PatternFly examples and demos for Button Block.](https://api.patternfly.org/api/v6/components/button/react/examples/ButtonBlock)
