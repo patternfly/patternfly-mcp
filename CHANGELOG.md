@@ -1,6 +1,35 @@
 # Changelog
 All notable changes to this project will be documented in this file.
 
+## [2.7.0](https://github.com/patternfly/patternfly-mcp/compare/42097088bff4751396aff5e5fab61e934fcab742...988e1b0ad678a23c6f0021086469b1956a8ce293) (2026-12-06)
+
+
+### Tests
+* **caching** felt-4549 align snapshots to cache map key-value order ([#391](https://github.com/patternfly/patternfly-mcp/pull/391)) ([aac7ec7](https://github.com/patternfly/patternfly-mcp/commit/aac7ec71fdfefdd203701e5fcb8f5e07652a0367))
+
+### Features
+* **fetch** felt-4549 convenience fetchGet, memo wrapper ([#398](https://github.com/patternfly/patternfly-mcp/pull/398)) ([4e1095f](https://github.com/patternfly/patternfly-mcp/commit/4e1095fd5a02542f7e667f203c9801bd1a4b0b4d))
+* **caching** felt-4549 memo settled adapter ([#393](https://github.com/patternfly/patternfly-mcp/pull/393)) ([78c26f1](https://github.com/patternfly/patternfly-mcp/commit/78c26f10fa4c3e0aa0343eecb65b7a193e3b53f4))
+* **caching** felt-4549 allow map-like parameterized storage ([#392](https://github.com/patternfly/patternfly-mcp/pull/392)) ([24cc0eb](https://github.com/patternfly/patternfly-mcp/commit/24cc0ebcc013abbb8c1e8dc8164eda0ebe56bcbb))
+
+### Continuous Integrations
+*  felt-4395 prevent duplicate container publish tag ([#387](https://github.com/patternfly/patternfly-mcp/pull/387)) ([bdffe54](https://github.com/patternfly/patternfly-mcp/commit/bdffe547a444fa29ddc86ee932ffe17d6a6d5781))
+
+### Code Refactoring
+* **collections** felt-4249 reseed pf docs ([#406](https://github.com/patternfly/patternfly-mcp/pull/406)) ([988e1b0](https://github.com/patternfly/patternfly-mcp/commit/988e1b0ad678a23c6f0021086469b1956a8ce293))
+* **caching** felt-4549 convert cache array to map ([#388](https://github.com/patternfly/patternfly-mcp/pull/388)) ([f8cb3a9](https://github.com/patternfly/patternfly-mcp/commit/f8cb3a9f0f74f9cbcee2e24d0cc311101e731ca4))
+
+### Builds
+* **deps** lock update ([#407](https://github.com/patternfly/patternfly-mcp/pull/407)) ([e37324b](https://github.com/patternfly/patternfly-mcp/commit/e37324b804e2ba6840e07469e51e9b56678c32a8))
+* **deps-dev** bump the dev group with 3 updates ([#402](https://github.com/patternfly/patternfly-mcp/pull/402)) ([9192aa4](https://github.com/patternfly/patternfly-mcp/commit/9192aa4ab51c24b7c4e767f4b3f6d141712d24e2))
+* **deps-dev** bump the dev group with 2 updates ([#397](https://github.com/patternfly/patternfly-mcp/pull/397)) ([621ae1e](https://github.com/patternfly/patternfly-mcp/commit/621ae1e72c2320ca6df4ad1bc6d7ff25e86cce6b))
+* **deps** lock update ([#396](https://github.com/patternfly/patternfly-mcp/pull/396)) ([7534e4e](https://github.com/patternfly/patternfly-mcp/commit/7534e4ed41dd9144049f58d7fc0939c49765aa2b))
+* **deps** bump semver from 7.8.5 to 7.8.6 ([#395](https://github.com/patternfly/patternfly-mcp/pull/395)) ([e40a76a](https://github.com/patternfly/patternfly-mcp/commit/e40a76a445171bf3d549e7dfe14acd7a9a4c96d3))
+* **deps-dev** bump the dev group with 2 updates ([#394](https://github.com/patternfly/patternfly-mcp/pull/394)) ([2e8d973](https://github.com/patternfly/patternfly-mcp/commit/2e8d973aa39bf434ba5e2b218d3037c728405f6c))
+
+### Bug Fixes
+* **collections** pf-4720 restore api prod subdomain ([#405](https://github.com/patternfly/patternfly-mcp/pull/405)) ([f5ddcd3](https://github.com/patternfly/patternfly-mcp/commit/f5ddcd30f4868cbe163ca6effd37e5a846278f01))
+
 ## [2.6.0](https://github.com/patternfly/patternfly-mcp/compare/7de9d8c9bcacd7a18e5d91f0e610458367d03446...8aec07ef3d60d03164169559b55b2f9c162bec03) (2026-11-11)
 
 
