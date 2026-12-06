@@ -1,7 +1,7 @@
 {
   "version": "1",
-  "generated": "2026-11-11T06:04:28.810Z",
-  "base": "https://main.patternfly-org.pages.dev/api",
+  "generated": "2026-12-06T15:33:02.496Z",
+  "base": "https://api.patternfly.org/api",
   "records": [
     {
       "p": "v6/accessibility/design/text",
