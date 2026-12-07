@@ -331,6 +331,17 @@ interface StatsSession extends StatsOptions {
 }
 
 /**
+ * Database session options, non-configurable by the user.
+ *
+ * @interface DbSession
+ * @extends CacheDbOptions
+ * @property sessionId Unique identifier for the database session.
+ */
+interface DbSession extends CacheDbOptions {
+  readonly sessionId: string;
+}
+
+/**
  * A string that must start with a valid protocol.
  */
 type WhitelistUrl = `${'http' | 'https'}://${string}`;
@@ -674,6 +685,7 @@ export {
   MODE_LEVELS,
   PLUGIN_ISOLATION,
   type CacheDbOptions,
+  type DbSession,
   type DefaultOptions,
   type HttpOptions,
   type LoggingOptions,

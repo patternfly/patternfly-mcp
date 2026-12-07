@@ -6,7 +6,7 @@ import {
   initMemoCacheTable,
   prepareStatements,
   resolveDb
-} from '../server.dbMemoStore';
+} from '../db.memoStore';
 import type { MemoSettled } from '../server.cachingAdapter';
 
 describeSkip(envNodeVersion >= 24)('initMemoCacheTable', () => {
