@@ -12,6 +12,7 @@ import {
   CHANNEL_BASENAME,
   MODE_LEVELS,
   PLUGIN_ISOLATION,
+  type DbSession,
   type LoggingSession,
   type StatsSession
 } from './options.defaults';
@@ -210,6 +211,21 @@ const getStatsOptions = (options = getSessionOptions()): StatsSession => {
 };
 
 /**
+ * Get db options from the current context.
+ *
+ * @param {AppSession} [options] - Session options to use in context.
+ * @returns {DbSession} Db options from context.
+ */
+const getDbOptions = (options = getSessionOptions()): DbSession => {
+  const { cacheDb: base } = getOptions();
+
+  return {
+    ...base,
+    sessionId: options.sessionId
+  };
+};
+
+/**
  * Run a function with specific options context. Useful for testing or programmatic usage.
  *
  * @template TReturn
@@ -231,6 +247,7 @@ const runWithOptions = async <TReturn>(
 };
 
 export {
+  getDbOptions,
   getLoggerOptions,
   getOptions,
   getPublicSessionHash,

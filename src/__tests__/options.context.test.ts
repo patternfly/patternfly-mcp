@@ -3,7 +3,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { type McpTool } from '../mcpSdk';
 import { runServer } from '../server';
-import { getOptions, setOptions } from '../options.context';
+import { getDbOptions, getOptions, getSessionOptions, setOptions } from '../options.context';
 import { DEFAULT_OPTIONS } from '../options.defaults';
 
 // Mock dependencies
@@ -93,6 +93,17 @@ describe('apply context options', () => {
       expect(setOpts).toEqual(getOpts);
 
       expect(`${findProperty} = ${(getOpts as any)[findProperty as any]}`).toMatchSnapshot();
+    });
+  });
+
+  it('should return database session options via getDbOptions without duplicating global options', () => {
+    setOptions({});
+    const session = getSessionOptions();
+    const dbOptions = getDbOptions();
+
+    expect(dbOptions).toEqual({
+      ...DEFAULT_OPTIONS.cacheDb,
+      sessionId: session.sessionId
     });
   });
 });

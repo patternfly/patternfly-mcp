@@ -1,5 +1,59 @@
 // Shared helpers for Jest unit tests
 
+declare global {
+  var envNodeVersion: number;
+  var describeSkip: (check: unknown) => typeof describe | typeof describe.skip;
+  var itSkip: (check: unknown) => typeof it | typeof it.skip;
+}
+
+/**
+ * Get the Node.js major version of the current process.
+ *
+ * @param fallback - Fallback value if the major version cannot be determined. Defaults to `0`.
+ */
+const getNodeVersion = (fallback: number = 0) => {
+  const major = Number.parseInt(process?.versions?.node?.split?.('.')?.[0] || String(fallback), 10);
+
+  if (Number.isFinite(major)) {
+    return major;
+  }
+
+  return fallback;
+};
+
+/**
+ * The Node.js major version of the current process.
+ */
+const envNodeVersion = getNodeVersion(22);
+
+global.envNodeVersion = envNodeVersion;
+
+/**
+ * Conditionally skip "describe" blocks.
+ *
+ * @example
+ *   describeSkip(true)('should do a thing...', () => { ... });
+ *
+ * @param {*|boolean} check - Any `truthy`/`falsy` value
+ * @returns On `truthy` returns `describe`, on `falsy` returns `describe.skip`.
+ */
+const describeSkip = (check: unknown): typeof describe | typeof describe.skip => (check ? describe : describe.skip);
+
+global.describeSkip = describeSkip;
+
+/**
+ * Conditionally skip "it" test statements.
+ *
+ * @example
+ *   itSkip(true)('should do a thing...', () => { ... });
+ *
+ * @param {*|boolean} check - Any `truthy`/`falsy` value
+ * @returns On `truthy` returns `it`, on `falsy` returns `it.skip`.
+ */
+const itSkip = (check: unknown): typeof it | typeof it.skip => (check ? it : it.skip);
+
+global.itSkip = itSkip;
+
 /**
  * Set NODE_ENV to 'local' for local testing.
  */
@@ -89,3 +143,5 @@ beforeEach(() => {
 afterEach(() => {
   process.stdout.write = originalStdoutWrite;
 });
+
+export { describeSkip, envNodeVersion, getNodeVersion, itSkip };
