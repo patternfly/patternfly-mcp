@@ -12,7 +12,8 @@ import {
   FetchError,
   setFetchMemo
 } from '../server.fetch';
-import { getOptions } from '../options.context';
+import { getDbOptions, getOptions } from '../options.context';
+import { createDb } from '../db';
 import * as serverCaching from '../server.caching';
 import { log } from '../logger';
 
@@ -758,6 +759,8 @@ describe('setFetchMemo', () => {
 
   afterEach(() => {
     jest.restoreAllMocks();
+    createDb.memo.clear();
+    setFetchMemo.memo.clear();
   });
 
   it('should memoize a fetch function with default options and forward args', async () => {
@@ -768,7 +771,7 @@ describe('setFetchMemo', () => {
       headers: settings?.headers
     }));
 
-    const memoized = setFetchMemo('fetch_get', mockFetchFn, options);
+    const memoized = setFetchMemo('fetch_get', mockFetchFn, getDbOptions(), options);
 
     expect(memoSpy).toHaveBeenCalledWith(
       mockFetchFn,
@@ -794,7 +797,7 @@ describe('setFetchMemo', () => {
     const mockFetchFn = jest.fn(async (_url: string, init?: RequestInit) => {
       const headers = new Headers(init?.headers);
 
-      return `lang:${headers.get('accept-language') ?? 'unknown'}`;
+      return `lang:${headers.get('accept-language') || 'unknown'}`;
     });
 
     const memoized = setFetchMemo('fetch_get', mockFetchFn);
@@ -809,5 +812,23 @@ describe('setFetchMemo', () => {
     expect(enResult).toBe('lang:en');
     expect(frResult).toBe('lang:fr');
     expect(mockFetchFn).toHaveBeenCalledTimes(2);
+  });
+
+  itSkip(envNodeVersion >= 24)('should use useDb and memoSettledAdapter when cacheDb is enabled', async () => {
+    const dbOptions = {
+      ...getDbOptions(),
+      enabled: true,
+      dbPath: ':memory:'
+    };
+
+    const mockFetchFn = jest.fn(async (url: string) => `persisted:${url}`);
+    const memoized = setFetchMemo('fetch_get', mockFetchFn, dbOptions);
+
+    const firstResult = await memoized('https://patternfly.org/persisted.txt');
+    const secondResult = await memoized('https://patternfly.org/persisted.txt');
+
+    expect(firstResult).toBe('persisted:https://patternfly.org/persisted.txt');
+    expect(secondResult).toBe('persisted:https://patternfly.org/persisted.txt');
+    expect(mockFetchFn).toHaveBeenCalledTimes(1);
   });
 });

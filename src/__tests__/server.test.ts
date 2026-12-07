@@ -5,6 +5,7 @@ import { runServer, registerServerTools, registerServerResources } from '../serv
 import { log } from '../logger';
 import { startHttpTransport, type HttpServerHandle } from '../server.http';
 import { DEFAULT_OPTIONS } from '../options.defaults';
+import { setOptions } from '../options.context';
 import * as mcpSdk from '../mcpSdk';
 
 // Mock dependencies
@@ -266,10 +267,26 @@ describe('runServer', () => {
     await serverInstance.stop();
 
     expect(processOffSpy).toHaveBeenCalledWith('SIGINT', expect.any(Function));
+    expect(processOffSpy).toHaveBeenCalledWith('SIGTERM', expect.any(Function));
     expect(serverInstance.isRunning()).toBe(false);
     expect({
       events: MockLog.info.mock.calls
     }).toMatchSnapshot('diagnostics');
+  });
+
+  itSkip(envNodeVersion >= 24)('should close tracked persistent cache database on stopServer', async () => {
+    const options = setOptions({
+      cacheDb: {
+        ...DEFAULT_OPTIONS.cacheDb,
+        enabled: true,
+        dbPath: ':memory:'
+      }
+    } as any);
+    const serverInstance = await runServer(options, { enableSigint: false });
+
+    expect(serverInstance.isRunning()).toBe(true);
+    await serverInstance.stop();
+    expect(serverInstance.isRunning()).toBe(false);
   });
 
   it('should handle errors during server creation', async () => {
