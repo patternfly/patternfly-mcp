@@ -185,15 +185,15 @@ const openDatabase = ({
 /**
  * Create and configure an SQLite database instance.
  *
- * @note Once Node.js 22 support is dropped we can move the sqlite import to the top of
- * the file, and convert the function back to being synchronous.
+ * @note Once Node.js 22 support is dropped we can move the `node:sqlite`
+ * import to the top of the file and remove `process.getBuiltinModule`.
  *
  * @param database - File path or {@link IN_MEMORY_DB}.
  * @param {DbSession} [dbOptions] - Session-specific database options.
  * @returns Configured DbInstance.
  */
-const createDb = async (database: string = IN_MEMORY_DB, dbOptions: DbSession = getDbOptions()): Promise<DbInstance> => {
-  const { DatabaseSync: dbConstructor } = await import('node:sqlite');
+const createDb = (database: string = IN_MEMORY_DB, dbOptions: DbSession = getDbOptions()): DbInstance => {
+  const { DatabaseSync: dbConstructor } = process.getBuiltinModule('node:sqlite') as typeof import('node:sqlite');
   const { busyTimeoutMs } = dbOptions;
   const resolvedPath = resolveCacheDbPath(database, dbOptions);
   let db: DatabaseSync;
@@ -281,20 +281,15 @@ createDb.memo = memo(
   (database: string = IN_MEMORY_DB, dbOptions: DbSession = getDbOptions()) => createDb(database, dbOptions),
   {
     cacheLimit: 1,
-    onCacheRollout: async ({ removed }) => {
-      const results = await Promise.allSettled(removed.values());
+    onCacheRollout: ({ removed }) => {
+      const results = removed.values();
 
       for (const result of results) {
-        if (result.status === 'fulfilled') {
-          try {
-            await result.value.close();
-          } catch (error) {
-            // Avoid engaging the contextual log channel on rollout.
-            console.error(`Error stopping database: ${error}`);
-          }
-        } else {
+        try {
+          result.close();
+        } catch (error) {
           // Avoid engaging the contextual log channel on rollout.
-          console.error(`Error cleaning up database: ${result?.reason?.message || result?.reason || 'Unknown error'}`);
+          console.error(`Error stopping database: ${error}`);
         }
       }
     }
@@ -307,8 +302,20 @@ createDb.memo = memo(
  * @param {DbSession} [dbOptions] - Session-specific database options.
  * @returns Shared DbInstance for the current session.
  */
-const useDb = (dbOptions: DbSession = getDbOptions()): Promise<DbInstance> =>
-  createDb.memo(dbOptions.dbPath, dbOptions);
+const useDb = (dbOptions: DbSession = getDbOptions()): DbInstance => {
+  const getActiveInstance = () => createDb.memo(dbOptions.dbPath, dbOptions);
+
+  return {
+    get db() {
+      return getActiveInstance().db;
+    },
+    checkpoint: () => getActiveInstance().checkpoint(),
+    pruneExpired: (namespace?: string) => getActiveInstance().pruneExpired(namespace),
+    close: () => getActiveInstance().close(),
+    memoStore: <V = unknown>(namespace: string, storeOptions?: DbMemoStoreOptions) =>
+      createDbMemoStore<V>(() => getActiveInstance().db, namespace, storeOptions)
+  };
+};
 
 export {
   CORRUPT_DB_PATTERNS,

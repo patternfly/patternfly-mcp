@@ -9,13 +9,13 @@ import { formatUnknownError, log } from './logger';
  * @param {DbSession} [dbOptions] - Session-specific database options.
  * @returns An object with `unsubscribe` cleanup function for server shutdown.
  */
-const createServerDb = async (dbOptions: DbSession = getDbOptions()) => {
-  let dbInstance: DbInstance | null = null;
+const createServerDb = (dbOptions: DbSession = getDbOptions()) => {
+  let dbInstance: DbInstance | undefined;
 
   if (dbOptions?.enabled) {
     log.info(`Persistent cache enabled (${dbOptions.dbPath})`);
     // Initialize connection handle and verify schema/integrity early on startup
-    dbInstance = await createDb.memo(dbOptions.dbPath, dbOptions);
+    dbInstance = createDb.memo(dbOptions.dbPath, dbOptions);
   }
 
   return {
@@ -29,7 +29,7 @@ const createServerDb = async (dbOptions: DbSession = getDbOptions()) => {
           log.debug(`Error closing database instance: ${formatUnknownError(error)}`);
         }
 
-        dbInstance = null;
+        dbInstance = undefined;
       }
 
       if (dbOptions?.enabled) {

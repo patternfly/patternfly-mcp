@@ -452,7 +452,7 @@ const runServer = async (options: ServerOptions = getOptions(), settings: Server
       options.experimental.forEach(option => log.warn(`Enabled experimental option: ${option}`));
     }
 
-    const dbTracker = await createServerDb();
+    const dbTracker = createServerDb();
 
     // Compose collections after logging is set up.
     const updatedCollections = await composeCollections(collections);
