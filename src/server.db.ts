@@ -7,19 +7,19 @@ import { formatUnknownError, log } from './logger';
  * Initialize and manage the persistent cache database lifecycle for a server instance.
  *
  * @param {DbSession} [dbOptions] - Session-specific database options.
- * @returns An object with `unsubscribe` cleanup function for server shutdown.
+ * @returns An object with a `close` cleanup function for database instance cleanup.
  */
-const createServerDb = async (dbOptions: DbSession = getDbOptions()) => {
-  let dbInstance: DbInstance | null = null;
+const createServerDb = (dbOptions: DbSession = getDbOptions()) => {
+  let dbInstance: DbInstance | undefined;
 
   if (dbOptions?.enabled) {
     log.info(`Persistent cache enabled (${dbOptions.dbPath})`);
     // Initialize connection handle and verify schema/integrity early on startup
-    dbInstance = await createDb.memo(dbOptions.dbPath, dbOptions);
+    dbInstance = createDb.memo(dbOptions.dbPath, dbOptions);
   }
 
   return {
-    unsubscribe: () => {
+    close: () => {
       if (dbInstance) {
         log.debug('...closing persistent cache database');
 
@@ -29,7 +29,7 @@ const createServerDb = async (dbOptions: DbSession = getDbOptions()) => {
           log.debug(`Error closing database instance: ${formatUnknownError(error)}`);
         }
 
-        dbInstance = null;
+        dbInstance = undefined;
       }
 
       if (dbOptions?.enabled) {

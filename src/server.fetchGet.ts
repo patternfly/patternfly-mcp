@@ -1,5 +1,5 @@
 import { FetchError, type FetchResponse, setFetch, setFetchMemo } from './server.fetch';
-import { getOptions } from './options.context';
+import { getDbOptions, getOptions } from './options.context';
 
 /**
  * Generic GET request. Creates a fresh single-flight `setFetch` instance per call.
@@ -37,10 +37,24 @@ const fetchGet = async (
 /**
  * Memoized generic GET request.
  *
- * @note Calling `setFetchMemo` at module load works because `index.ts` calls `setOptions()`
- * before dynamically importing `./server`, ensuring `getOptions()` already has runtime options.
+ * @note {@link getDbOptions} returns session-specific contextual database
+ * options. During unit testing when attempting to test `options` remember
+ * to mock {@link getDbOptions} to avoid false positive errors.
+ *
+ * @param url - URL to fetch.
+ * @param [settings] - Optional fetch RequestInit settings.
+ * @param [options] - Configuration options.
  */
-fetchGet.memo = setFetchMemo('fetch_get', fetchGet);
+fetchGet.memo = (
+  url: string,
+  settings?: RequestInit,
+  options = getOptions()
+): Promise<FetchResponse & { text: string }> => {
+  const dbOptions = getDbOptions();
+  const setFetchGet = setFetchMemo.memo('fetch_get', fetchGet, dbOptions, options);
+
+  return setFetchGet(url, settings, options) as Promise<FetchResponse & { text: string }>;
+};
 
 export {
   fetchGet

@@ -6,7 +6,7 @@ import {
   type StatementResultingChanges
 } from 'node:sqlite';
 import { formatUnknownError } from './logger';
-import { generateHash, isPlainObject } from './server.helpers';
+import { generateHash, isPlainObject, isReferenceLike } from './server.helpers';
 import { memo, type MemoMapLike } from './server.caching';
 import type { MemoSettled } from './server.cachingAdapter';
 
@@ -126,7 +126,7 @@ const resolveDb = (db: ResolvableDb): DatabaseSync => {
   }
 
   const symbols =
-    typeof resolved === 'object' && resolved !== null
+    isReferenceLike(resolved)
       ? Object.getOwnPropertySymbols(resolved)
       : [];
 
