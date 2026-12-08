@@ -5,7 +5,7 @@ import { formatUnknownError, log } from './logger';
 import { sanitizeMessage } from './logger.helpers';
 import { memo, type MemoReturn } from './server.caching';
 import { assertInputUrlWhiteListed } from './server.assertions';
-import { isUrl } from './server.helpers';
+import { generateHash, isUrl } from './server.helpers';
 import { DEFAULT_OPTIONS, type WhitelistUrl } from './options.defaults';
 import { memoSettledAdapter } from './server.cachingAdapter';
 import { useDb } from './db';
@@ -735,18 +735,25 @@ const setFetchMemo = <T>(
           useDb(dbOptions).memoStore(cacheNamespace, {
             expire: resourceMemoOptions.fetchUrl?.persistExpire
           })
-        )
+        ),
+        keyHash: args => generateHash(args.slice(0, 2))
       }
     );
   }
 
-  return memo(fn, resourceMemoOptions.fetchUrl);
+  return memo(fn, {
+    ...resourceMemoOptions.fetchUrl,
+    keyHash: args => generateHash(args.slice(0, 2))
+  });
 };
 
 /**
  * Memoized version of setFetchMemo.
  */
-setFetchMemo.memo = memo(setFetchMemo, DEFAULT_OPTIONS.resourceMemoOptions.high);
+setFetchMemo.memo = memo(setFetchMemo, {
+  ...DEFAULT_OPTIONS.resourceMemoOptions.high,
+  keyHash: args => generateHash(args.slice(0, 3))
+});
 
 export {
   decodeStream,

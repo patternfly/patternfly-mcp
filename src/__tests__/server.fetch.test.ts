@@ -775,7 +775,10 @@ describe('setFetchMemo', () => {
 
     expect(memoSpy).toHaveBeenCalledWith(
       mockFetchFn,
-      options.resourceMemoOptions.fetchUrl
+      {
+        ...options.resourceMemoOptions.fetchUrl,
+        keyHash: expect.any(Function)
+      }
     );
 
     const resultA = await memoized('https://patternfly.org/memo.txt', {
