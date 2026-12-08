@@ -358,7 +358,7 @@ const runServer = async (options: ServerOptions = getOptions(), settings: Server
   let mcpClient: ClientInstance | null = null;
   let unsubscribeServerLogger: (() => void) | null = null;
   let unsubscribeServerStats: (() => void) | null = null;
-  let unsubscribeServerDb: (() => void) | null = null;
+  let closeServerDb: (() => void) | null = null;
   let signalHandler: (() => void) | null = null;
   let running = false;
   let onLogSetup: ServerOnLog = () => () => {};
@@ -388,7 +388,7 @@ const runServer = async (options: ServerOptions = getOptions(), settings: Server
         mcpClient = null;
       }
 
-      unsubscribeServerDb?.();
+      closeServerDb?.();
 
       log.debug('...closing Server');
       await server?.close();
@@ -452,11 +452,11 @@ const runServer = async (options: ServerOptions = getOptions(), settings: Server
       options.experimental.forEach(option => log.warn(`Enabled experimental option: ${option}`));
     }
 
-    const dbTracker = createServerDb();
+    const dbInstance = createServerDb();
 
-    if (dbTracker) {
+    if (dbInstance) {
       // Track active database instance to clean up on stop()
-      unsubscribeServerDb = dbTracker.unsubscribe;
+      closeServerDb = dbInstance.close;
     }
 
     // Compose collections after logging is set up.

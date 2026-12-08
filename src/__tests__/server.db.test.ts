@@ -30,18 +30,18 @@ describeSkip(envNodeVersion >= 24)('createServerDb', () => {
     expect(memoSpy).not.toHaveBeenCalled();
     expect(log.info).not.toHaveBeenCalled();
 
-    tracker.unsubscribe();
+    tracker.close();
     memoSpy.mockRestore();
   });
 
-  it('should initialize database when enabled is true and close/clear on unsubscribe', () => {
+  it('should initialize database when enabled is true and close/clear on close', () => {
     const dbOptions = { ...getDbOptions(), enabled: true, dbPath: ':memory:' };
     const clearSpy = jest.spyOn(createDb.memo, 'clear');
     const tracker = createServerDb(dbOptions);
 
     expect(log.info).toHaveBeenCalledWith('Persistent cache enabled (:memory:)');
 
-    tracker.unsubscribe();
+    tracker.close();
 
     expect(log.debug).toHaveBeenCalledWith('...closing persistent cache database');
     expect(clearSpy).toHaveBeenCalledTimes(1);

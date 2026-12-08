@@ -7,7 +7,7 @@ import { formatUnknownError, log } from './logger';
  * Initialize and manage the persistent cache database lifecycle for a server instance.
  *
  * @param {DbSession} [dbOptions] - Session-specific database options.
- * @returns An object with `unsubscribe` cleanup function for server shutdown.
+ * @returns An object with a `close` cleanup function for database instance cleanup.
  */
 const createServerDb = (dbOptions: DbSession = getDbOptions()) => {
   let dbInstance: DbInstance | undefined;
@@ -19,7 +19,7 @@ const createServerDb = (dbOptions: DbSession = getDbOptions()) => {
   }
 
   return {
-    unsubscribe: () => {
+    close: () => {
       if (dbInstance) {
         log.debug('...closing persistent cache database');
 
