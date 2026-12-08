@@ -305,6 +305,12 @@ describe('runServer', () => {
     mockServer.connect.mockRejectedValue(error);
 
     await expect(runServer(undefined, { tools: [] })).rejects.toThrowErrorMatchingSnapshot('Connection failed');
+
+    expect(processOnSpy).toHaveBeenCalledWith('SIGINT', expect.any(Function));
+    expect(processOnSpy).toHaveBeenCalledWith('SIGTERM', expect.any(Function));
+    expect(processOffSpy).toHaveBeenCalledWith('SIGINT', expect.any(Function));
+    expect(processOffSpy).toHaveBeenCalledWith('SIGTERM', expect.any(Function));
+    expect(mockServer.close).toHaveBeenCalledTimes(1);
   });
 
   it('auto-starts in-process client when options.client is enabled', async () => {

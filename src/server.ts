@@ -364,10 +364,10 @@ const runServer = async (options: ServerOptions = getOptions(), settings: Server
   let onLogSetup: ServerOnLog = () => () => {};
   let getStatsSetup: ServerGetStats = () => Promise.resolve({} as ServerStats);
 
-  const stopServer = async () => {
+  const stopServer = async (forceShutdown = false) => {
     log.debug(`${options.name} attempting shutdown.`);
 
-    if (server && running) {
+    if (server && (running || forceShutdown)) {
       log.info(`${options.name} shutting down...`);
 
       if (httpHandle) {
@@ -541,6 +541,7 @@ const runServer = async (options: ServerOptions = getOptions(), settings: Server
     statsTracker.startStats(httpHandle);
   } catch (error) {
     log.error(`Error creating ${options.name} server:`, error);
+    await stopServer(true);
     throw error;
   }
 
