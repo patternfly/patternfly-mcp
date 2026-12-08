@@ -454,6 +454,11 @@ const runServer = async (options: ServerOptions = getOptions(), settings: Server
 
     const dbTracker = createServerDb();
 
+    if (dbTracker) {
+      // Track active database instance to clean up on stop()
+      unsubscribeServerDb = dbTracker.unsubscribe;
+    }
+
     // Compose collections after logging is set up.
     const updatedCollections = await composeCollections(collections);
 
@@ -482,11 +487,6 @@ const runServer = async (options: ServerOptions = getOptions(), settings: Server
 
       // Setup server stats for external handlers
       getStatsSetup = () => statsTracker.getStats();
-    }
-
-    if (dbTracker) {
-      // Track active database instance to clean up on stop()
-      unsubscribeServerDb = dbTracker.unsubscribe;
     }
 
     // Apply collections data, if available
