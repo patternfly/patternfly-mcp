@@ -1,3 +1,4 @@
+import { log } from '../logger';
 import { memo } from '../server.caching';
 import { memoSettledAdapter } from '../server.cachingAdapter';
 
@@ -541,6 +542,41 @@ describe('memoSettledAdapter', () => {
     expect(faultyCache.delete?.('k')).toBe(false);
     expect(faultyCache.clear?.()).toBeUndefined();
     expect(() => faultyCache.set('k', 'v' as any)).not.toThrow();
+  });
+
+  it('should deduplicate identical targetStore update error logs while logging distinct errors', async () => {
+    const debugSpy = jest.spyOn(log, 'debug').mockImplementation(() => {});
+    let currentError = 'SQLITE_BUSY: database is locked';
+
+    const faultyStore = {
+      has: () => false,
+      get: () => undefined,
+      set: () => {
+        throw new Error(currentError);
+      }
+    };
+    const cache = memoSettledAdapter(faultyStore)();
+
+    cache.set('k1', 'v1');
+    cache.set('k2', 'v2');
+    await jest.advanceTimersByTimeAsync(0);
+
+    expect(debugSpy).toHaveBeenCalledTimes(1);
+    expect(debugSpy).toHaveBeenLastCalledWith(
+      expect.stringContaining('Memo store update failed: Error: SQLITE_BUSY: database is locked')
+    );
+
+    currentError = 'SQLITE_FULL: database or disk is full';
+    cache.set('k3', 'v3');
+    cache.set('k4', 'v4');
+    await jest.advanceTimersByTimeAsync(0);
+
+    expect(debugSpy).toHaveBeenCalledTimes(2);
+    expect(debugSpy).toHaveBeenLastCalledWith(
+      expect.stringContaining('Memo store update failed: Error: SQLITE_FULL: database or disk is full')
+    );
+
+    debugSpy.mockRestore();
   });
 
   it.each([
