@@ -1,10 +1,22 @@
-import { existsSync, mkdirSync, renameSync, rmSync, statSync } from 'node:fs';
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync
+} from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { type DatabaseSync } from 'node:sqlite';
 import { formatUnknownError, log } from './logger';
-import { createDbMemoStore, initMemoCacheTable, type DbMemoStoreOptions } from './db.memoStore';
 import { memo, type MemoMapLike } from './server.caching';
 import { type MemoSettled } from './server.cachingAdapter';
+import { stringJoin } from './server.helpers';
+import { createDbMemoStore, initMemoCacheTable, type DbMemoStoreOptions } from './db.memoStore';
 import { getDbOptions } from './options.context';
 import { type DbSession } from './options.defaults';
 
@@ -37,7 +49,17 @@ const CORRUPT_DB_PATTERNS = [
 ];
 
 /**
- * Resolve database path, create a parent directory, and appending a default filename if needed.
+ * Magic header every SQLite 3 database file starts with.
+ */
+const SQLITE_FILE_HEADER = 'SQLite format 3\0';
+
+/**
+ * Companion file suffixes SQLite creates alongside a database in WAL mode.
+ */
+const DB_COMPANION_SUFFIXES = ['-wal', '-shm'];
+
+/**
+ * Resolve database path, create a parent directory, and append a default filename if needed.
  *
  * @param inputPath - Raw database path or {@link IN_MEMORY_DB}.
  * @param {DbSession} [dbOptions] - Session-specific database options.
@@ -118,17 +140,76 @@ const isCorruptDbError = (
 };
 
 /**
- * Move corrupted database file aside to preserve evidence and allow clean reinitialization.
+ * Check whether a file is an SQLite database, or an empty file SQLite is allowed to initialize.
+ *
+ * @note Used to avoid quarantining an arbitrary non-database file a user pointed `dbPath` at.
+ *
+ * @param filePath - Path to check.
+ * @returns `true` for an empty file or one starting with the SQLite header.
+ */
+const isSqliteFile = (filePath: string): boolean => {
+  const stat = statSync(filePath);
+
+  if (!stat.isFile()) {
+    return false;
+  }
+
+  if (stat.size === 0) {
+    return true;
+  }
+
+  if (stat.size < SQLITE_FILE_HEADER.length) {
+    return false;
+  }
+
+  const header = Buffer.alloc(SQLITE_FILE_HEADER.length);
+  const fileDescriptor = openSync(filePath, 'r');
+
+  try {
+    readSync(fileDescriptor, header, 0, header.length, 0);
+  } finally {
+    closeSync(fileDescriptor);
+  }
+
+  return header.toString('latin1') === SQLITE_FILE_HEADER;
+};
+
+/**
+ * List existing SQLite companion files (`-wal`, `-shm`) for a database path.
+ *
+ * @param filePath - Path to the database file.
+ * @returns Companion file paths that currently exist on disk.
+ */
+const getDbCompanionFiles = (filePath: string): string[] =>
+  DB_COMPANION_SUFFIXES.map(suffix => `${filePath}${suffix}`).filter(companionPath => existsSync(companionPath));
+
+/**
+ * Move a corrupted database file, and any existing WAL companion files, aside to preserve evidence and allow
+ * clean reinitialization.
+ *
+ * @note Companion files are moved with the same suffix as the main file so the set can be restored together.
+ *     A stale `-wal` left next to a fresh database is a SQLite recovery hazard.
  *
  * @param filePath - Path to the corrupt database file.
- * @returns Path to the renamed quarantine file.
+ * @returns Path to the renamed quarantine database file.
  */
 const quarantineCorruptDb = (filePath: string): string => {
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const quarantinePath = `${filePath}.corrupt.${timestamp}`;
+  const quarantineSuffix = `.corrupt.${timestamp}.${process.pid}`;
+  const quarantinePath = `${filePath}${quarantineSuffix}`;
+
+  for (const companionPath of getDbCompanionFiles(filePath)) {
+    renameSync(companionPath, `${companionPath}${quarantineSuffix}`);
+  }
 
   renameSync(filePath, quarantinePath);
-  log.warn(`Corrupt SQLite database quarantined: ${filePath} -> ${quarantinePath}`);
+  log.warn(
+    stringJoin.basic(
+      `Corrupt SQLite database quarantined: ${filePath} -> ${quarantinePath}.`,
+      `The cache database only stores dynamically generated, non-identifiable public documentation data and will be regenerated automatically.`,
+      `You can delete the .corrupt.* files, or rename them back and restart if quarantined in error (if still corrupt, the database will be regenerated again).`
+    )
+  );
 
   return quarantinePath;
 };
@@ -148,7 +229,11 @@ const openDatabase = ({
   dbConstructor,
   resolvedPath,
   busyTimeoutMs
-}: { dbConstructor: typeof DatabaseSync; resolvedPath: string, busyTimeoutMs: number }): DatabaseSync => {
+}: { dbConstructor: typeof DatabaseSync; resolvedPath: string; busyTimeoutMs: number }): DatabaseSync => {
+  if (!Number.isSafeInteger(busyTimeoutMs) || busyTimeoutMs < 0) {
+    throw new TypeError(`Invalid SQLite busy_timeout, expected a non-negative integer (${String(busyTimeoutMs)})`);
+  }
+
   if (resolvedPath !== IN_MEMORY_DB) {
     const parentDir = dirname(resolvedPath);
 
@@ -198,27 +283,84 @@ const createDb = (database: string = IN_MEMORY_DB, dbOptions: DbSession = getDbO
   const resolvedPath = resolveCacheDbPath(database, dbOptions);
   let db: DatabaseSync;
 
+  const companionSnapshots = new Map<string, Buffer>();
+
+  if (resolvedPath !== IN_MEMORY_DB) {
+    for (const companionPath of getDbCompanionFiles(resolvedPath)) {
+      try {
+        companionSnapshots.set(companionPath, readFileSync(companionPath));
+      } catch {
+        // Ignore unreadable companion files
+      }
+    }
+  }
+
   try {
     db = openDatabase({ dbConstructor, resolvedPath, busyTimeoutMs });
   } catch (error) {
-    if (resolvedPath !== IN_MEMORY_DB && existsSync(resolvedPath) && isCorruptDbError(error)) {
-      quarantineCorruptDb(resolvedPath);
-      db = openDatabase({ dbConstructor, resolvedPath, busyTimeoutMs });
-    } else {
+    const isFileTarget = resolvedPath !== IN_MEMORY_DB && existsSync(resolvedPath);
+
+    if (!isFileTarget || !isCorruptDbError(error)) {
       throw error;
     }
+
+    // Restore any pre-existing -wal/-shm files unlinked by SQLite during the failed open attempt
+    for (const [companionPath, content] of companionSnapshots) {
+      if (!existsSync(companionPath)) {
+        try {
+          writeFileSync(companionPath, content);
+        } catch {
+          // Ignore write failure on restored companion
+        }
+      }
+    }
+
+    // Only quarantine what is plausibly ours; never rename an arbitrary user file
+    if (!isSqliteFile(resolvedPath)) {
+      throw new Error(
+        stringJoin.basic(
+          `Cache database path is not an SQLite database (${resolvedPath}).`,
+          `The file was left untouched. Update dbPath to point to a directory or valid database path and restart.`
+        )
+      );
+    }
+
+    log.warn(`SQLite database failed to open (${resolvedPath}): ${formatUnknownError(error)}`);
+    quarantineCorruptDb(resolvedPath);
+    db = openDatabase({ dbConstructor, resolvedPath, busyTimeoutMs });
+  } finally {
+    companionSnapshots.clear();
   }
 
   const ensureDb = (): DatabaseSync => {
     if (resolvedPath !== IN_MEMORY_DB && db.isOpen && !existsSync(resolvedPath)) {
       log.warn(`SQLite database file missing on disk, recreating (${resolvedPath})`);
 
+      // Companion files without a main file are stale; drop them so the new database does not replay them
+      for (const companionPath of getDbCompanionFiles(resolvedPath)) {
+        rmSync(companionPath, { force: true });
+      }
+
+      let nextDb: DatabaseSync | undefined;
+
       try {
-        const nextDb = openDatabase({ dbConstructor, resolvedPath, busyTimeoutMs });
+        nextDb = openDatabase({ dbConstructor, resolvedPath, busyTimeoutMs });
 
         db.close();
         db = nextDb;
       } catch (error) {
+        if (nextDb?.isOpen) {
+          try {
+            nextDb.close();
+          } catch {
+            // Preserve original error
+          }
+        }
+
+        for (const companionPath of getDbCompanionFiles(resolvedPath)) {
+          rmSync(companionPath, { force: true });
+        }
+
         rmSync(resolvedPath, { force: true });
         throw error;
       }
@@ -322,6 +464,7 @@ export {
   IN_MEMORY_DB,
   createDb,
   isCorruptDbError,
+  isSqliteFile,
   quarantineCorruptDb,
   resolveCacheDbPath,
   useDb,

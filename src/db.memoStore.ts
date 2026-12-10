@@ -9,6 +9,8 @@ import { formatUnknownError } from './logger';
 import { generateHash, isPlainObject, isReferenceLike } from './server.helpers';
 import { memo, type MemoMapLike } from './server.caching';
 import type { MemoSettled } from './server.cachingAdapter';
+import { getDbOptions } from './options.context';
+import { type DbSession } from './options.defaults';
 
 /**
  * Options for configuring a specific memo namespace storage partition.
@@ -49,6 +51,27 @@ interface BoundStatement {
  * Supported database input types that resolve to an active DatabaseSync instance.
  */
 type ResolvableDb = DatabaseSync | { readonly db: DatabaseSync } | (() => DatabaseSync);
+
+/**
+ * Current `PRAGMA user_version` for the `memo_cache` schema.
+ * Increment when changing `MEMO_CACHE_SCHEMA_SQL` or `MEMO_CACHE_COLUMNS` so existing cache tables are rebuilt.
+ */
+const MEMO_CACHE_SCHEMA_VERSION = 1;
+
+/**
+ * Expected column names for the `memo_cache` table in definition order.
+ */
+const MEMO_CACHE_COLUMNS = [
+  'namespace',
+  'key_hash',
+  'value',
+  'status',
+  'is_promise',
+  'created_at',
+  'expires_at',
+  'access_count',
+  'last_accessed_at'
+];
 
 /**
  * DDL statement for creating the memo_cache table and its indexes.
@@ -110,9 +133,11 @@ const deserializeSettled = <V>(raw: string): MemoSettled<V> =>
  * Stamps a unique cryptographic symbol onto each new DatabaseSync instance for deterministic hash tracking.
  *
  * @param db - DatabaseSync instance, container with a `db` getter, or resolver function.
+ * @param {DbSession} dbOptions - Database options.
  * @returns Active DatabaseSync instance.
  */
-const resolveDb = (db: ResolvableDb): DatabaseSync => {
+const resolveDb = (db: ResolvableDb, dbOptions: DbSession = getDbOptions()): DatabaseSync => {
+  const { sessionId } = dbOptions;
   let resolved: unknown = db;
 
   if (typeof db === 'function') {
@@ -134,8 +159,8 @@ const resolveDb = (db: ResolvableDb): DatabaseSync => {
     throw new TypeError('Invalid DatabaseSync instance');
   }
 
-  if (symbols.length === 1) {
-    const instanceSymbol = Symbol(generateHash([resolveDb, randomUUID()]));
+  if (!symbols.some(sym => String(sym).startsWith(`Symbol(${sessionId}:`))) {
+    const instanceSymbol = Symbol(`${sessionId}:${generateHash([resolveDb, randomUUID()])}`);
 
     Object.defineProperty(resolved, instanceSymbol, {
       value: true,
@@ -148,13 +173,75 @@ const resolveDb = (db: ResolvableDb): DatabaseSync => {
 };
 
 /**
+ * Read the current `PRAGMA user_version` integer from a SQLite database.
+ *
+ * @param db - The SQLite DatabaseSync instance.
+ * @returns Stored schema version (`0` on a brand-new database).
+ */
+const getSchemaVersion = (db: DatabaseSync): number => {
+  const row = db.prepare('PRAGMA user_version;').get() as { user_version?: number } | undefined;
+
+  return Number(row?.user_version || 0);
+};
+
+/**
+ * Check whether the database has a `memo_cache` table matching the current schema version and column set.
+ *
+ * @note `PRAGMA table_info(memo_cache)` returns an empty list if `memo_cache` does not exist.
+ *
+ * @param db - The SQLite DatabaseSync instance.
+ * @returns `true` if `user_version` and `memo_cache` columns match the expected schema.
+ */
+const hasValidMemoCacheSchema = (db: DatabaseSync): boolean => {
+  if (getSchemaVersion(db) !== MEMO_CACHE_SCHEMA_VERSION) {
+    return false;
+  }
+
+  const columns = db.prepare('PRAGMA table_info(memo_cache);').all() as Array<{ name: string }>;
+
+  return (
+    columns.length === MEMO_CACHE_COLUMNS.length &&
+    MEMO_CACHE_COLUMNS.every((columnName, index) => columns[index]?.name === columnName)
+  );
+};
+
+/**
+ * Ensure the `memo_cache` table exists with the expected schema version and column layout.
+ * Rebuilds the disposable cache table inside a transaction if the version or columns do not match.
+ *
+ * @param db - The SQLite DatabaseSync instance.
+ */
+const ensureMemoCacheSchema = (db: DatabaseSync): void => {
+  if (hasValidMemoCacheSchema(db)) {
+    return;
+  }
+
+  db.exec('BEGIN;');
+
+  try {
+    db.exec('DROP TABLE IF EXISTS memo_cache;');
+    db.exec(MEMO_CACHE_SCHEMA_SQL);
+    db.exec(`PRAGMA user_version = ${MEMO_CACHE_SCHEMA_VERSION};`);
+    db.exec('COMMIT;');
+  } catch (error) {
+    try {
+      db.exec('ROLLBACK;');
+    } catch {
+      // Preserve original error if transaction was already rolled back
+    }
+
+    throw error;
+  }
+};
+
+/**
  * Initialize the memo_cache table schema within the given database instance.
  * Automatically executes a startup sweep to purge any entries that expired while the server was offline.
  *
  * @param db - The SQLite DatabaseSync instance.
  */
 const initMemoCacheTable = (db: DatabaseSync): void => {
-  db.exec(MEMO_CACHE_SCHEMA_SQL);
+  ensureMemoCacheSchema(db);
 
   db.prepare(`
     DELETE FROM memo_cache
@@ -171,7 +258,7 @@ const initMemoCacheTable = (db: DatabaseSync): void => {
 const prepareStatements = (db: ResolvableDb) => {
   const targetDb = resolveDb(db);
 
-  targetDb.exec(MEMO_CACHE_SCHEMA_SQL);
+  ensureMemoCacheSchema(targetDb);
 
   return {
     stmtHas: targetDb.prepare(`
@@ -397,9 +484,12 @@ const createDbMemoStore = <V = unknown>(
 
 export {
   createDbMemoStore,
+  getSchemaVersion,
   getStatements,
   initMemoCacheTable,
+  MEMO_CACHE_COLUMNS,
   MEMO_CACHE_SCHEMA_SQL,
+  MEMO_CACHE_SCHEMA_VERSION,
   prepareStatements,
   resolveDb,
   type DbMemoStoreOptions,

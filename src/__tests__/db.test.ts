@@ -7,6 +7,7 @@ import { memoSettledAdapter } from '../server.cachingAdapter';
 import {
   createDb,
   isCorruptDbError,
+  isSqliteFile,
   quarantineCorruptDb,
   resolveCacheDbPath,
   useDb,
@@ -108,9 +109,7 @@ describe('resolveCacheDbPath', () => {
   const testDir = join(tmpdir(), `pf-mcp-db-test-${Date.now()}`);
 
   afterEach(() => {
-    if (existsSync(testDir)) {
-      rmSync(testDir, { recursive: true, force: true });
-    }
+    rmSync(testDir, { recursive: true, force: true });
   });
 
   it('should return :memory: unchanged', () => {
@@ -200,9 +199,7 @@ describe('quarantineCorruptDb', () => {
   });
 
   afterEach(() => {
-    if (existsSync(testDir)) {
-      rmSync(testDir, { recursive: true, force: true });
-    }
+    rmSync(testDir, { recursive: true, force: true });
   });
 
   it('should rename corrupt file with timestamp suffix', () => {
@@ -214,8 +211,69 @@ describe('quarantineCorruptDb', () => {
 
     expect(existsSync(filePath)).toBe(false);
     expect(existsSync(quarantinedPath)).toBe(true);
-    expect(quarantinedPath).toMatch(/corrupt\.db\.corrupt\.\d{4}-\d{2}-\d{2}T/);
+    expect(quarantinedPath).toMatch(new RegExp(`corrupt\\.db\\.corrupt\\.\\d{4}-\\d{2}-\\d{2}T.*\\.${process.pid}$`));
     expect(readFileSync(quarantinedPath, 'utf8')).toBe('NOT_A_SQLITE_DATABASE');
+  });
+
+  it('should move existing -wal and -shm companion files with the same quarantine suffix', () => {
+    const filePath = join(testDir, 'corrupt.db');
+
+    writeFileSync(filePath, 'NOT_A_SQLITE_DATABASE');
+    writeFileSync(`${filePath}-wal`, 'WAL');
+    writeFileSync(`${filePath}-shm`, 'SHM');
+
+    const quarantinedPath = quarantineCorruptDb(filePath);
+    const quarantineSuffix = quarantinedPath.slice(filePath.length);
+
+    expect(existsSync(`${filePath}-wal`)).toBe(false);
+    expect(existsSync(`${filePath}-shm`)).toBe(false);
+    expect(readFileSync(`${filePath}-wal${quarantineSuffix}`, 'utf8')).toBe('WAL');
+    expect(readFileSync(`${filePath}-shm${quarantineSuffix}`, 'utf8')).toBe('SHM');
+  });
+
+  it('should skip companion files that do not exist', () => {
+    const filePath = join(testDir, 'corrupt.db');
+
+    writeFileSync(filePath, 'NOT_A_SQLITE_DATABASE');
+    writeFileSync(`${filePath}-wal`, 'WAL');
+
+    const quarantinedPath = quarantineCorruptDb(filePath);
+    const quarantineSuffix = quarantinedPath.slice(filePath.length);
+
+    expect(readdirSync(testDir).sort()).toEqual([
+      `corrupt.db-wal${quarantineSuffix}`,
+      `corrupt.db${quarantineSuffix}`
+    ]);
+  });
+});
+
+describe('isSqliteFile', () => {
+  const testDir = join(tmpdir(), `pf-mcp-sqlite-header-test-${Date.now()}`);
+
+  beforeEach(() => {
+    mkdirSync(testDir, { recursive: true });
+  });
+
+  afterEach(() => {
+    rmSync(testDir, { recursive: true, force: true });
+  });
+
+  it.each([
+    { description: 'empty file', content: '', expected: true },
+    { description: 'SQLite header', content: 'SQLite format 3\0garbage-after-header', expected: true },
+    { description: 'plain text', content: 'NOT_A_SQLITE_DATABASE', expected: false },
+    { description: 'truncated header', content: 'SQLite form', expected: false },
+    { description: 'wrong case header', content: 'sqlite format 3\0', expected: false }
+  ])('should detect SQLite files by header, $description', ({ content, expected }) => {
+    const filePath = join(testDir, 'check.db');
+
+    writeFileSync(filePath, content, 'latin1');
+
+    expect(isSqliteFile(filePath)).toBe(expected);
+  });
+
+  it('should return false when path is a directory', () => {
+    expect(isSqliteFile(testDir)).toBe(false);
   });
 });
 
@@ -227,9 +285,7 @@ describeSkip(envNodeVersion >= 24)('createDb file-backed persistence & self-heal
   });
 
   afterEach(() => {
-    if (existsSync(testDir)) {
-      rmSync(testDir, { recursive: true, force: true });
-    }
+    rmSync(testDir, { recursive: true, force: true });
   });
 
   it('should persist data across separate createDb instances pointing to same file', () => {
@@ -261,21 +317,58 @@ describeSkip(envNodeVersion >= 24)('createDb file-backed persistence & self-heal
     dbInstance.close();
   });
 
-  it('should quarantine corrupted file on startup and recreate fresh healthy database', () => {
+  it('should refuse to quarantine a non-SQLite file and leave it and any companion files untouched', () => {
     const dbFile = join(testDir, 'corrupted.db');
 
     writeFileSync(dbFile, 'GARBAGE_HEADER_CORRUPTING_SQLITE_FORMAT');
+    writeFileSync(`${dbFile}-wal`, 'PRE_EXISTING_WAL');
+    writeFileSync(`${dbFile}-shm`, 'PRE_EXISTING_SHM');
+
+    expect(() => createDb(dbFile)).toThrow(/not an SQLite database/);
+    expect(readFileSync(dbFile, 'utf8')).toBe('GARBAGE_HEADER_CORRUPTING_SQLITE_FORMAT');
+    expect(readFileSync(`${dbFile}-wal`, 'utf8')).toBe('PRE_EXISTING_WAL');
+    expect(readFileSync(`${dbFile}-shm`, 'utf8')).toBe('PRE_EXISTING_SHM');
+    expect(readdirSync(testDir).filter(fileName => fileName.includes('.corrupt.'))).toHaveLength(0);
+  });
+
+  it('should quarantine a corrupted SQLite file on startup and recreate fresh healthy database', () => {
+    const dbFile = join(testDir, 'corrupted.db');
+
+    writeFileSync(dbFile, Buffer.concat([Buffer.from('SQLite format 3\0', 'latin1'), Buffer.alloc(4096, 0xff)]));
+    writeFileSync(`${dbFile}-wal`, 'STALE_WAL');
 
     const dbInstance = createDb(dbFile);
 
     expect(dbInstance).toBeDefined();
     expect(dbInstance.db.isOpen).toBe(true);
 
+    const quarantineFiles = readdirSync(testDir).filter(fileName => fileName.includes('.corrupt.'));
+
+    expect(quarantineFiles.some(fileName => fileName.startsWith('corrupted.db.corrupt.'))).toBe(true);
+    expect(quarantineFiles.some(fileName => fileName.startsWith('corrupted.db-wal.corrupt.'))).toBe(true);
+
     // Fresh database should be functional
     const store = dbInstance.memoStore<string>('healed_ns');
 
     store.set('key', { status: 'fulfilled', value: 'recovered' });
     expect(store.get('key')).toEqual({ status: 'fulfilled', value: 'recovered' });
+
+    dbInstance.close();
+  });
+
+  it('should remove orphaned companion files when recreating a database whose file went missing', () => {
+    const dbFile = join(testDir, 'vanished.db');
+    const dbInstance = createDb(dbFile);
+
+    dbInstance.memoStore<string>('ns').set('k', { status: 'fulfilled', value: 'v' });
+
+    rmSync(dbFile, { force: true });
+    writeFileSync(`${dbFile}-wal`, 'ORPHAN_WAL');
+    writeFileSync(`${dbFile}-shm`, 'ORPHAN_SHM');
+
+    expect(dbInstance.db.isOpen).toBe(true);
+    expect(existsSync(dbFile)).toBe(true);
+    expect(readFileSync(`${dbFile}-wal`, 'utf8')).not.toBe('ORPHAN_WAL');
 
     dbInstance.close();
   });
@@ -295,7 +388,7 @@ describeSkip(envNodeVersion >= 24)('createDb file-backed persistence & self-heal
     spy.mockRestore();
 
     expect(existsSync(dbFile)).toBe(true);
-    expect(readdirSync(testDir).filter(fileName => fileName.includes('.corrupt.')).length).toBe(0);
+    expect(readdirSync(testDir).filter(fileName => fileName.includes('.corrupt.'))).toHaveLength(0);
 
     const dbInstance2 = createDb(dbFile);
 
@@ -319,7 +412,7 @@ describeSkip(envNodeVersion >= 24)('createDb file-backed persistence & self-heal
 
     const quarantineFiles = readdirSync(testDir).filter(fileName => fileName.includes('schema_corrupt.db.corrupt.'));
 
-    expect(quarantineFiles.length).toBe(1);
+    expect(quarantineFiles).toHaveLength(1);
 
     dbInstance.close();
   });
@@ -377,6 +470,28 @@ describeSkip(envNodeVersion >= 24)('createDb file-backed persistence & self-heal
     reopenedDb.close();
   });
 
+  it('should close replacement handle and remove files if closing the old handle fails during recreation', () => {
+    const dbFile = join(testDir, 'recreate_close_fail.db');
+    const dbInstance = createDb(dbFile);
+    const originalDb = dbInstance.db;
+    const closeSpy = jest.spyOn(DatabaseSync.prototype, 'close');
+
+    rmSync(dbFile, { force: true });
+
+    closeSpy.mockImplementationOnce(function mockClose(this: DatabaseSync) {
+      if (this === originalDb) {
+        throw new Error('simulated old close failure');
+      }
+    });
+
+    expect(() => dbInstance.db).toThrow('simulated old close failure');
+    expect(closeSpy).toHaveBeenCalledTimes(2);
+    expect(existsSync(dbFile)).toBe(false);
+
+    closeSpy.mockRestore();
+    dbInstance.close();
+  });
+
   it('should not recreate the database file on disk when checkpoint or close is called on a deleted db', () => {
     const dbFile = join(testDir, 'deleted_on_close.db');
     const dbInstance = createDb(dbFile);
@@ -397,6 +512,19 @@ describeSkip(envNodeVersion >= 24)('createDb file-backed persistence & self-heal
     dbInstance.close();
     expect(existsSync(dbFile)).toBe(false);
   });
+
+  it.each([
+    { description: 'numeric string', busyTimeoutMs: '5000; PRAGMA trusted_schema = ON' },
+    { description: 'negative', busyTimeoutMs: -1 },
+    { description: 'float', busyTimeoutMs: 1.5 },
+    { description: 'NaN', busyTimeoutMs: Number.NaN }
+  ])('should reject an invalid busyTimeoutMs before opening, $description', ({ busyTimeoutMs }) => {
+    const dbPath = join(testDir, 'invalid-busy-timeout.db');
+    const dbOptions = { ...getDbOptions(), dbPath, busyTimeoutMs };
+
+    expect(() => createDb(dbPath, dbOptions as any)).toThrow(/Invalid SQLite busy_timeout/);
+    expect(existsSync(dbPath)).toBe(false);
+  });
 });
 
 describeSkip(envNodeVersion >= 24)('createDb memoSettledAdapter integration & cold hydration', () => {
@@ -410,9 +538,7 @@ describeSkip(envNodeVersion >= 24)('createDb memoSettledAdapter integration & co
   afterEach(() => {
     dbInstance?.close();
     dbInstance = undefined;
-    if (existsSync(testDir)) {
-      rmSync(testDir, { recursive: true, force: true });
-    }
+    rmSync(testDir, { recursive: true, force: true });
   });
 
   it('should persist settled entries to SQLite and hydrate on cold restart', async () => {
@@ -573,5 +699,18 @@ describeSkip(envNodeVersion >= 24)('useDb', () => {
     expect(store.get('k2')).toEqual({ status: 'fulfilled', value: 'v2' });
 
     db1.close();
+  });
+
+  it('should reject late access on the shared instance after close without clearing createDb.memo', () => {
+    const dbOptions = { ...getDbOptions(), enabled: true, dbPath: ':memory:' };
+    const db1 = useDb(dbOptions);
+    const store = db1.memoStore<string>('late_ns');
+    const firstRawDb = db1.db;
+
+    store.set('k1', { status: 'fulfilled', value: 'v1' });
+    firstRawDb.close();
+
+    expect(() => store.set('k2', { status: 'fulfilled', value: 'v2' })).toThrow(/database is not open/);
+    expect(createDb.memo(dbOptions.dbPath, dbOptions).db === undefined).toBe(false);
   });
 });

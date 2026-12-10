@@ -2,8 +2,11 @@ import { DatabaseSync } from 'node:sqlite';
 import { generateHash } from '../server.helpers';
 import {
   createDbMemoStore,
+  getSchemaVersion,
   getStatements,
   initMemoCacheTable,
+  MEMO_CACHE_COLUMNS,
+  MEMO_CACHE_SCHEMA_VERSION,
   prepareStatements,
   resolveDb
 } from '../db.memoStore';
@@ -21,6 +24,108 @@ describeSkip(envNodeVersion >= 24)('initMemoCacheTable', () => {
       .get() as { name: string } | undefined;
 
     expect(tableInfo?.name).toBe('memo_cache');
+    expect(getSchemaVersion(rawDb)).toBe(MEMO_CACHE_SCHEMA_VERSION);
+    rawDb.close();
+  });
+
+  it('should preserve existing rows when schema version and columns already match', () => {
+    const rawDb = new DatabaseSync(':memory:');
+
+    initMemoCacheTable(rawDb);
+
+    rawDb.prepare(`
+      INSERT INTO memo_cache (namespace, key_hash, value, status, created_at, expires_at, last_accessed_at)
+      VALUES ('ns_keep', 'k_valid', '{"status":"fulfilled","value":"kept"}', 'fulfilled', 1000, NULL, 1000)
+    `).run();
+
+    initMemoCacheTable(rawDb);
+
+    const row = rawDb
+      .prepare('SELECT value FROM memo_cache WHERE namespace = ? AND key_hash = ?')
+      .get('ns_keep', 'k_valid') as { value: string } | undefined;
+
+    expect(row?.value).toBe('{"status":"fulfilled","value":"kept"}');
+    rawDb.close();
+  });
+
+  it.each([
+    {
+      description: 'unversioned legacy table (user_version = 0)',
+      setupSql: `
+        CREATE TABLE memo_cache (namespace TEXT, key_hash TEXT, value TEXT);
+        INSERT INTO memo_cache (namespace, key_hash, value) VALUES ('legacy', 'k1', 'v1');
+      `
+    },
+    {
+      description: 'future or mismatched schema version (user_version = 99)',
+      setupSql: `
+        CREATE TABLE memo_cache (namespace TEXT, key_hash TEXT, value TEXT);
+        INSERT INTO memo_cache (namespace, key_hash, value) VALUES ('future', 'k1', 'v1');
+        PRAGMA user_version = 99;
+      `
+    },
+    {
+      description: 'matching user_version with incompatible memo_cache columns',
+      setupSql: `
+        CREATE TABLE memo_cache (id INTEGER PRIMARY KEY, payload TEXT);
+        INSERT INTO memo_cache (id, payload) VALUES (1, 'wrong_shape');
+        PRAGMA user_version = ${MEMO_CACHE_SCHEMA_VERSION};
+      `
+    },
+    {
+      description: 'matching user_version when memo_cache table was dropped',
+      setupSql: `
+        PRAGMA user_version = ${MEMO_CACHE_SCHEMA_VERSION};
+      `
+    }
+  ])('should rebuild memo_cache and stamp current user_version on $description', ({ setupSql }) => {
+    const rawDb = new DatabaseSync(':memory:');
+
+    rawDb.exec(setupSql);
+    initMemoCacheTable(rawDb);
+
+    const columns = rawDb.prepare('PRAGMA table_info(memo_cache);').all() as Array<{ name: string }>;
+    const countRow = rawDb.prepare('SELECT COUNT(*) as count FROM memo_cache;').get() as { count: number };
+
+    expect(getSchemaVersion(rawDb)).toBe(MEMO_CACHE_SCHEMA_VERSION);
+    expect(columns.map(col => col.name)).toEqual(MEMO_CACHE_COLUMNS);
+    expect(Number(countRow.count)).toBe(0);
+
+    rawDb.close();
+  });
+
+  it('should rebuild an incompatible memo_cache table when createDbMemoStore prepares statements directly', () => {
+    const rawDb = new DatabaseSync(':memory:');
+
+    rawDb.exec('CREATE TABLE memo_cache (wrong_col TEXT);');
+
+    const store = createDbMemoStore<string>(rawDb, 'rebuilt_ns');
+
+    store.set('k1', { status: 'fulfilled', value: 'recovered' });
+    expect(store.get('k1')).toEqual({ status: 'fulfilled', value: 'recovered' });
+    expect(getSchemaVersion(rawDb)).toBe(MEMO_CACHE_SCHEMA_VERSION);
+
+    rawDb.close();
+  });
+
+  it('should preserve the original schema rebuild error even if ROLLBACK throws', () => {
+    const rawDb = new DatabaseSync(':memory:');
+    const originalExec = rawDb.exec.bind(rawDb);
+    const execSpy = jest.spyOn(rawDb, 'exec').mockImplementation((sql: string) => {
+      if (sql.includes('CREATE TABLE')) {
+        throw new Error('schema DDL failure');
+      }
+
+      if (sql === 'ROLLBACK;') {
+        throw new Error('no transaction is active');
+      }
+
+      return originalExec(sql);
+    });
+
+    expect(() => initMemoCacheTable(rawDb)).toThrow('schema DDL failure');
+
+    execSpy.mockRestore();
     rawDb.close();
   });
 
@@ -60,6 +165,23 @@ describeSkip(envNodeVersion >= 24)('resolveDb', () => {
     expect(Object.getOwnPropertySymbols(db1)).toHaveLength(2);
     expect(generateHash(resolved1First)).toBe(generateHash(resolved1Second));
     expect(generateHash(resolved1First)).not.toBe(generateHash(resolved2));
+
+    db1.close();
+    db2.close();
+  });
+
+  it('should stamp a unique instance symbol even when DatabaseSync has additional own symbols', () => {
+    const db1 = new DatabaseSync(':memory:');
+    const db2 = new DatabaseSync(':memory:');
+    const extraSymbol = Symbol('node-internal');
+
+    Object.defineProperty(db1, extraSymbol, { value: true, enumerable: false });
+    Object.defineProperty(db2, extraSymbol, { value: true, enumerable: false });
+
+    const resolved1 = resolveDb(db1);
+    const resolved2 = resolveDb(db2);
+
+    expect(generateHash(resolved1)).not.toBe(generateHash(resolved2));
 
     db1.close();
     db2.close();

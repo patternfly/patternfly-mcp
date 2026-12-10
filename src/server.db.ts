@@ -1,6 +1,6 @@
+import { createDb, type DbInstance } from './db';
 import { getDbOptions } from './options.context';
 import { type DbSession } from './options.defaults';
-import { createDb, type DbInstance } from './db';
 import { formatUnknownError, log } from './logger';
 
 /**
@@ -14,6 +14,9 @@ const createServerDb = (dbOptions: DbSession = getDbOptions()) => {
 
   if (dbOptions?.enabled) {
     log.info(`Persistent cache enabled (${dbOptions.dbPath})`);
+
+    // Evict a previous session's closed instance so restart opens a fresh connection
+    createDb.memo.clear();
     // Initialize connection handle and verify schema/integrity early on startup
     dbInstance = createDb.memo(dbOptions.dbPath, dbOptions);
   }
@@ -30,10 +33,6 @@ const createServerDb = (dbOptions: DbSession = getDbOptions()) => {
         }
 
         dbInstance = undefined;
-      }
-
-      if (dbOptions?.enabled) {
-        createDb.memo.clear();
       }
     }
   };

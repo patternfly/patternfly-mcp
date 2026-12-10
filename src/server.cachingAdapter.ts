@@ -1,3 +1,4 @@
+import { formatUnknownError, log } from './logger';
 import {
   isAsync,
   isPromise,
@@ -135,6 +136,22 @@ const memoSettledAdapter = <K = unknown, V = unknown>(
   let resolvedStore: MemoMapLike<K, MemoSettled<V>> | undefined;
 
   /**
+   * Log a target store update failure at debug level.
+   *
+   * @param errorMessage - Formatted error message from a failed store operation.
+   */
+  const reportStoreError = (errorMessage: string): void => {
+    log.debug(`Memo store update failed: ${errorMessage}`);
+  };
+
+  /**
+   * Memoized version of {@link reportStoreError} to suppress repeated identical store errors.
+   */
+  reportStoreError.memo = memo(reportStoreError, {
+    cacheLimit: 5
+  });
+
+  /**
    * Converts an unknown raw store value into a normalized memoization cache store.
    *
    * @note `memo` context NOT being passed to `targetStore` is by design and is
@@ -155,7 +172,9 @@ const memoSettledAdapter = <K = unknown, V = unknown>(
       .then(store => {
         resolvedStore = normalizedStore(store);
       })
-      .catch(() => {})
+      .catch(error => {
+        reportStoreError.memo(formatUnknownError(error));
+      })
     : Promise.resolve();
 
   if (!isPromise(targetStore)) {
@@ -202,7 +221,8 @@ const memoSettledAdapter = <K = unknown, V = unknown>(
 
               return value;
             })
-            .catch(() => {
+            .catch(error => {
+              reportStoreError.memo(formatUnknownError(error));
               complete();
             });
         }
@@ -210,7 +230,8 @@ const memoSettledAdapter = <K = unknown, V = unknown>(
         complete();
 
         return result;
-      } catch {
+      } catch (error) {
+        reportStoreError.memo(formatUnknownError(error));
         complete();
 
         return undefined;
