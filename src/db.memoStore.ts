@@ -187,6 +187,8 @@ const getSchemaVersion = (db: DatabaseSync): number => {
 /**
  * Check whether the database has a `memo_cache` table matching the current schema version and column set.
  *
+ * @note `PRAGMA table_info(memo_cache)` returns an empty list if `memo_cache` does not exist.
+ *
  * @param db - The SQLite DatabaseSync instance.
  * @returns `true` if `user_version` and `memo_cache` columns match the expected schema.
  */

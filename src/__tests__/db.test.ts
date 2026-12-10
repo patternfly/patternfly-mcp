@@ -317,13 +317,17 @@ describeSkip(envNodeVersion >= 24)('createDb file-backed persistence & self-heal
     dbInstance.close();
   });
 
-  it('should refuse to quarantine a non-SQLite file and leave it untouched', () => {
+  it('should refuse to quarantine a non-SQLite file and leave it and any companion files untouched', () => {
     const dbFile = join(testDir, 'corrupted.db');
 
     writeFileSync(dbFile, 'GARBAGE_HEADER_CORRUPTING_SQLITE_FORMAT');
+    writeFileSync(`${dbFile}-wal`, 'PRE_EXISTING_WAL');
+    writeFileSync(`${dbFile}-shm`, 'PRE_EXISTING_SHM');
 
     expect(() => createDb(dbFile)).toThrow(/not an SQLite database/);
     expect(readFileSync(dbFile, 'utf8')).toBe('GARBAGE_HEADER_CORRUPTING_SQLITE_FORMAT');
+    expect(readFileSync(`${dbFile}-wal`, 'utf8')).toBe('PRE_EXISTING_WAL');
+    expect(readFileSync(`${dbFile}-shm`, 'utf8')).toBe('PRE_EXISTING_SHM');
     expect(readdirSync(testDir).filter(fileName => fileName.includes('.corrupt.'))).toHaveLength(0);
   });
 

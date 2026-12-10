@@ -304,16 +304,7 @@ const createDb = (database: string = IN_MEMORY_DB, dbOptions: DbSession = getDbO
       throw error;
     }
 
-    // Only quarantine what is plausibly ours; never rename an arbitrary user file
-    if (!isSqliteFile(resolvedPath)) {
-      throw new Error(
-        stringJoin.basic(
-          `Cache database path is not an SQLite database (${resolvedPath}).`,
-          `The file was left untouched. Update dbPath to point to a directory or valid database path and restart.`
-        )
-      );
-    }
-
+    // Restore any pre-existing -wal/-shm files unlinked by SQLite during the failed open attempt
     for (const [companionPath, content] of companionSnapshots) {
       if (!existsSync(companionPath)) {
         try {
@@ -322,6 +313,16 @@ const createDb = (database: string = IN_MEMORY_DB, dbOptions: DbSession = getDbO
           // Ignore write failure on restored companion
         }
       }
+    }
+
+    // Only quarantine what is plausibly ours; never rename an arbitrary user file
+    if (!isSqliteFile(resolvedPath)) {
+      throw new Error(
+        stringJoin.basic(
+          `Cache database path is not an SQLite database (${resolvedPath}).`,
+          `The file was left untouched. Update dbPath to point to a directory or valid database path and restart.`
+        )
+      );
     }
 
     log.warn(`SQLite database failed to open (${resolvedPath}): ${formatUnknownError(error)}`);
@@ -344,6 +345,10 @@ const createDb = (database: string = IN_MEMORY_DB, dbOptions: DbSession = getDbO
         db.close();
         db = nextDb;
       } catch (error) {
+        for (const companionPath of getDbCompanionFiles(resolvedPath)) {
+          rmSync(companionPath, { force: true });
+        }
+
         rmSync(resolvedPath, { force: true });
         throw error;
       }
