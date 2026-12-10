@@ -470,6 +470,28 @@ describeSkip(envNodeVersion >= 24)('createDb file-backed persistence & self-heal
     reopenedDb.close();
   });
 
+  it('should close replacement handle and remove files if closing the old handle fails during recreation', () => {
+    const dbFile = join(testDir, 'recreate_close_fail.db');
+    const dbInstance = createDb(dbFile);
+    const originalDb = dbInstance.db;
+    const closeSpy = jest.spyOn(DatabaseSync.prototype, 'close');
+
+    rmSync(dbFile, { force: true });
+
+    closeSpy.mockImplementationOnce(function mockClose(this: DatabaseSync) {
+      if (this === originalDb) {
+        throw new Error('simulated old close failure');
+      }
+    });
+
+    expect(() => dbInstance.db).toThrow('simulated old close failure');
+    expect(closeSpy).toHaveBeenCalledTimes(2);
+    expect(existsSync(dbFile)).toBe(false);
+
+    closeSpy.mockRestore();
+    dbInstance.close();
+  });
+
   it('should not recreate the database file on disk when checkpoint or close is called on a deleted db', () => {
     const dbFile = join(testDir, 'deleted_on_close.db');
     const dbInstance = createDb(dbFile);

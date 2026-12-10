@@ -224,7 +224,12 @@ const ensureMemoCacheSchema = (db: DatabaseSync): void => {
     db.exec(`PRAGMA user_version = ${MEMO_CACHE_SCHEMA_VERSION};`);
     db.exec('COMMIT;');
   } catch (error) {
-    db.exec('ROLLBACK;');
+    try {
+      db.exec('ROLLBACK;');
+    } catch {
+      // Preserve original error if transaction was already rolled back
+    }
+
     throw error;
   }
 };

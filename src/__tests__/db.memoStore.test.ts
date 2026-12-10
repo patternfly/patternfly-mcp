@@ -108,6 +108,27 @@ describeSkip(envNodeVersion >= 24)('initMemoCacheTable', () => {
     rawDb.close();
   });
 
+  it('should preserve the original schema rebuild error even if ROLLBACK throws', () => {
+    const rawDb = new DatabaseSync(':memory:');
+    const originalExec = rawDb.exec.bind(rawDb);
+    const execSpy = jest.spyOn(rawDb, 'exec').mockImplementation((sql: string) => {
+      if (sql.includes('CREATE TABLE')) {
+        throw new Error('schema DDL failure');
+      }
+
+      if (sql === 'ROLLBACK;') {
+        throw new Error('no transaction is active');
+      }
+
+      return originalExec(sql);
+    });
+
+    expect(() => initMemoCacheTable(rawDb)).toThrow('schema DDL failure');
+
+    execSpy.mockRestore();
+    rawDb.close();
+  });
+
   it('should purge entries that expired while the server was offline on initialization', () => {
     const rawDb = new DatabaseSync(':memory:');
 

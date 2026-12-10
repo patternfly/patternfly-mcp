@@ -328,6 +328,8 @@ const createDb = (database: string = IN_MEMORY_DB, dbOptions: DbSession = getDbO
     log.warn(`SQLite database failed to open (${resolvedPath}): ${formatUnknownError(error)}`);
     quarantineCorruptDb(resolvedPath);
     db = openDatabase({ dbConstructor, resolvedPath, busyTimeoutMs });
+  } finally {
+    companionSnapshots.clear();
   }
 
   const ensureDb = (): DatabaseSync => {
@@ -339,12 +341,22 @@ const createDb = (database: string = IN_MEMORY_DB, dbOptions: DbSession = getDbO
         rmSync(companionPath, { force: true });
       }
 
+      let nextDb: DatabaseSync | undefined;
+
       try {
-        const nextDb = openDatabase({ dbConstructor, resolvedPath, busyTimeoutMs });
+        nextDb = openDatabase({ dbConstructor, resolvedPath, busyTimeoutMs });
 
         db.close();
         db = nextDb;
       } catch (error) {
+        if (nextDb?.isOpen) {
+          try {
+            nextDb.close();
+          } catch {
+            // Preserve original error
+          }
+        }
+
         for (const companionPath of getDbCompanionFiles(resolvedPath)) {
           rmSync(companionPath, { force: true });
         }
