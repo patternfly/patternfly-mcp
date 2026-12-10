@@ -223,15 +223,21 @@ const quarantineCorruptDb = (filePath: string): string => {
  * @param params.dbConstructor - DatabaseSync constructor.
  * @param params.resolvedPath - Filesystem path or {@link IN_MEMORY_DB}.
  * @param params.busyTimeoutMs - Milliseconds to wait before throwing SQLITE_BUSY.
+ * @param params.maxSizeBytes - Maximum allowed database size in bytes.
  * @returns Open DatabaseSync instance.
  */
 const openDatabase = ({
   dbConstructor,
   resolvedPath,
-  busyTimeoutMs
-}: { dbConstructor: typeof DatabaseSync; resolvedPath: string; busyTimeoutMs: number }): DatabaseSync => {
+  busyTimeoutMs,
+  maxSizeBytes
+}: { dbConstructor: typeof DatabaseSync; resolvedPath: string; busyTimeoutMs: number; maxSizeBytes: number }): DatabaseSync => {
   if (!Number.isSafeInteger(busyTimeoutMs) || busyTimeoutMs < 0) {
     throw new TypeError(`Invalid SQLite busy_timeout, expected a non-negative integer (${String(busyTimeoutMs)})`);
+  }
+
+  if (!Number.isSafeInteger(maxSizeBytes) || maxSizeBytes <= 0) {
+    throw new TypeError(`Invalid SQLite maxSizeBytes, expected a positive integer (${String(maxSizeBytes)})`);
   }
 
   if (resolvedPath !== IN_MEMORY_DB) {
@@ -247,8 +253,13 @@ const openDatabase = ({
   log.debug(`Opening SQLite database (${resolvedPath})`);
 
   try {
+    const pageSizeRow = db.prepare('PRAGMA page_size;').get() as { page_size?: number } | undefined;
+    const pageSize = Number(pageSizeRow?.page_size) || 4096;
+    const maxPageCount = Math.max(1, Math.floor(maxSizeBytes / pageSize));
+
     db.exec(`
       PRAGMA busy_timeout = ${busyTimeoutMs};
+      PRAGMA max_page_count = ${maxPageCount};
       PRAGMA journal_mode = WAL;
       PRAGMA synchronous = NORMAL;
       PRAGMA foreign_keys = ON;
@@ -279,7 +290,7 @@ const openDatabase = ({
  */
 const createDb = (database: string = IN_MEMORY_DB, dbOptions: DbSession = getDbOptions()): DbInstance => {
   const { DatabaseSync: dbConstructor } = process.getBuiltinModule('node:sqlite') as typeof import('node:sqlite');
-  const { busyTimeoutMs } = dbOptions;
+  const { busyTimeoutMs, maxSizeBytes } = dbOptions;
   const resolvedPath = resolveCacheDbPath(database, dbOptions);
   let db: DatabaseSync;
 
@@ -296,7 +307,7 @@ const createDb = (database: string = IN_MEMORY_DB, dbOptions: DbSession = getDbO
   }
 
   try {
-    db = openDatabase({ dbConstructor, resolvedPath, busyTimeoutMs });
+    db = openDatabase({ dbConstructor, resolvedPath, busyTimeoutMs, maxSizeBytes });
   } catch (error) {
     const isFileTarget = resolvedPath !== IN_MEMORY_DB && existsSync(resolvedPath);
 
@@ -327,7 +338,7 @@ const createDb = (database: string = IN_MEMORY_DB, dbOptions: DbSession = getDbO
 
     log.warn(`SQLite database failed to open (${resolvedPath}): ${formatUnknownError(error)}`);
     quarantineCorruptDb(resolvedPath);
-    db = openDatabase({ dbConstructor, resolvedPath, busyTimeoutMs });
+    db = openDatabase({ dbConstructor, resolvedPath, busyTimeoutMs, maxSizeBytes });
   } finally {
     companionSnapshots.clear();
   }
@@ -344,7 +355,7 @@ const createDb = (database: string = IN_MEMORY_DB, dbOptions: DbSession = getDbO
       let nextDb: DatabaseSync | undefined;
 
       try {
-        nextDb = openDatabase({ dbConstructor, resolvedPath, busyTimeoutMs });
+        nextDb = openDatabase({ dbConstructor, resolvedPath, busyTimeoutMs, maxSizeBytes });
 
         db.close();
         db = nextDb;

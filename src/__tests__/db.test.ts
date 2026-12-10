@@ -103,6 +103,20 @@ describeSkip(envNodeVersion >= 24)('createDb', () => {
   it('should checkpoint WAL on close or manual checkpoint call', () => {
     expect(() => dbInstance.checkpoint()).not.toThrow();
   });
+
+  it('should enforce maxSizeBytes via PRAGMA max_page_count and reject writes when full', () => {
+    const cappedDb = createDb(':memory:', {
+      ...getDbOptions(),
+      maxSizeBytes: 64 * 1024
+    });
+    const store = cappedDb.memoStore<string>('capped_ns');
+
+    expect(() => {
+      store.set('oversized', { status: 'fulfilled', value: 'x'.repeat(128 * 1024) });
+    }).toThrow(/database or disk is full/);
+
+    cappedDb.close();
+  });
 });
 
 describe('resolveCacheDbPath', () => {
@@ -524,6 +538,39 @@ describeSkip(envNodeVersion >= 24)('createDb file-backed persistence & self-heal
 
     expect(() => createDb(dbPath, dbOptions as any)).toThrow(/Invalid SQLite busy_timeout/);
     expect(existsSync(dbPath)).toBe(false);
+  });
+
+  it.each([
+    { description: 'zero', maxSizeBytes: 0 },
+    { description: 'negative', maxSizeBytes: -1024 },
+    { description: 'float', maxSizeBytes: 4096.5 },
+    { description: 'NaN', maxSizeBytes: Number.NaN }
+  ])('should reject an invalid maxSizeBytes before opening, $description', ({ maxSizeBytes }) => {
+    const dbPath = join(testDir, 'invalid-max-size.db');
+    const dbOptions = { ...getDbOptions(), dbPath, maxSizeBytes };
+
+    expect(() => createDb(dbPath, dbOptions as any)).toThrow(/Invalid SQLite maxSizeBytes/);
+    expect(existsSync(dbPath)).toBe(false);
+  });
+
+  it('should recover from a full database by evicting least-recently-accessed rows', () => {
+    const cappedDb = createDb(':memory:', {
+      ...getDbOptions(),
+      dbPath: ':memory:',
+      maxSizeBytes: 64 * 1024
+    });
+    const store = cappedDb.memoStore<string>('capped_ns');
+    const payload = 'p'.repeat(4000);
+
+    for (let i = 0; i < 200; i += 1) {
+      expect(() => store.set(`k${i}`, { status: 'fulfilled', value: payload })).not.toThrow();
+    }
+
+    expect(store.get('k199')).toEqual({ status: 'fulfilled', value: payload });
+    expect(store.size).toBeGreaterThan(0);
+    expect(store.size).toBeLessThan(200);
+
+    cappedDb.close();
   });
 });
 

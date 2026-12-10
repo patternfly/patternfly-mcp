@@ -16,11 +16,15 @@ import { type DbSession } from './options.defaults';
  * Options for configuring a specific memo namespace storage partition.
  *
  * @property [expire] - Time-to-live in milliseconds for entries in this namespace.
- * @property [pruneIntervalMs] - Milliseconds between opportunistic background prune sweeps on set (default: 1 hour).
+ * @property [pruneIntervalMs] - Milliseconds between opportunistic background prune sweeps on set.
+ * @property [evictionSlice] - Fraction (0-1) of live rows, across all namespaces, removed per eviction round when the database is full.
+ * @property [maxEvictionRounds] - Maximum live LRU eviction rounds attempted per write before surfacing SQLITE_FULL.
  */
 interface DbMemoStoreOptions {
   expire?: number | undefined;
   pruneIntervalMs?: number | undefined;
+  evictionSlice?: number | undefined;
+  maxEvictionRounds?: number | undefined;
 }
 
 /**
@@ -91,12 +95,8 @@ const MEMO_CACHE_SCHEMA_SQL = `
   );
   CREATE INDEX IF NOT EXISTS idx_memo_ns ON memo_cache (namespace);
   CREATE INDEX IF NOT EXISTS idx_memo_expires ON memo_cache (expires_at);
+  CREATE INDEX IF NOT EXISTS idx_memo_lru ON memo_cache (last_accessed_at, access_count);
 `;
-
-/**
- * Default interval between opportunistic write-time expiration sweeps (1 hour).
- */
-const DEFAULT_PRUNE_INTERVAL_MS = 60 * 60 * 1000;
 
 /**
  * Serialize a settled entry to JSON, converting Error instances via formatUnknownError.
@@ -127,6 +127,22 @@ const deserializeSettled = <V>(raw: string): MemoSettled<V> =>
 
     return val;
   }) as MemoSettled<V>;
+
+/**
+ * Check if an error is SQLite's "database or disk is full" (`SQLITE_FULL`, primary result code 13).
+ *
+ * @note Intentionally separate from `CORRUPT_DB_PATTERNS` in `db.ts`. A full database is healthy and must not be quarantined.
+ *
+ * @param error - Error to check.
+ * @returns `true` if the write failed because `max_page_count` or the disk was exhausted.
+ */
+const isDbFullError = (error: unknown): boolean => {
+  if (!error) {
+    return false;
+  }
+
+  return formatUnknownError(error, { sanitize: false }).toLowerCase().includes('database or disk is full');
+};
 
 /**
  * Resolve and validate the active DatabaseSync instance from a direct handle, container, or getter.
@@ -298,6 +314,22 @@ const prepareStatements = (db: ResolvableDb) => {
       DELETE FROM memo_cache
       WHERE namespace = ? AND expires_at IS NOT NULL AND expires_at <= ?;
     `),
+    stmtPruneExpiredAll: targetDb.prepare(`
+      DELETE FROM memo_cache
+      WHERE expires_at IS NOT NULL AND expires_at <= ?;
+    `),
+    stmtCountLiveAll: targetDb.prepare(`
+      SELECT COUNT(*) as count FROM memo_cache
+      WHERE expires_at IS NULL OR expires_at > ?;
+    `),
+    stmtEvictLeastRecent: targetDb.prepare(`
+      DELETE FROM memo_cache
+      WHERE rowid IN (
+        SELECT rowid FROM memo_cache
+        ORDER BY last_accessed_at ASC, access_count ASC
+        LIMIT ?
+      );
+    `),
     stmtSize: targetDb.prepare(`
       SELECT COUNT(*) as count FROM memo_cache
       WHERE namespace = ? AND (expires_at IS NULL OR expires_at > ?);
@@ -355,18 +387,28 @@ const getStatements = (db: ResolvableDb) => {
 
 /**
  * Create a namespace-partitioned MemoMapLike store backed by the memo_cache table.
+ * When a write hits SQLITE_FULL, expired rows are pruned across all namespaces, then least-recently-accessed
+ * live rows are evicted in slices, retrying the write after each round until it succeeds or rounds are exhausted.
  *
  * @param db - DatabaseSync instance, container, or getter returning the active DatabaseSync instance.
  * @param namespace - Partition namespace identifier.
- * @param [options] - Partition options such as expire.
+ * @param [options] - Partition options.
+ * @param [options.expire] - Time-to-live in milliseconds for entries in this namespace.
+ * @param [options.pruneIntervalMs] - Milliseconds between opportunistic expiration sweeps on set.
+ * @param [options.evictionSlice] - Fraction (0-1) of live rows removed per eviction round when the database is full.
+ * @param [options.maxEvictionRounds] - Maximum live LRU eviction rounds per write before SQLITE_FULL is surfaced.
  * @returns MemoMapLike store compatible with memoSettledAdapter.
  */
 const createDbMemoStore = <V = unknown>(
   db: ResolvableDb,
   namespace: string,
-  options: DbMemoStoreOptions = {}
+  {
+    expire,
+    pruneIntervalMs = 60 * 60 * 1000,
+    evictionSlice = 0.1,
+    maxEvictionRounds = 4
+  }: DbMemoStoreOptions = {}
 ): MemoMapLike<unknown, MemoSettled<V>> => {
-  const { expire, pruneIntervalMs = DEFAULT_PRUNE_INTERVAL_MS } = options;
   let lastPrunedAt = Date.now();
   const {
     stmtHas,
@@ -376,6 +418,9 @@ const createDbMemoStore = <V = unknown>(
     stmtDelete,
     stmtClear,
     stmtPruneExpiredNamespace,
+    stmtPruneExpiredAll,
+    stmtCountLiveAll,
+    stmtEvictLeastRecent,
     stmtSize,
     stmtKeys,
     stmtEntries
@@ -387,6 +432,53 @@ const createDbMemoStore = <V = unknown>(
     if (now - lastPrunedAt >= pruneIntervalMs) {
       lastPrunedAt = now;
       stmtPruneExpiredNamespace.run(namespace, now);
+    }
+  };
+
+  const maxEvictions = Number.isFinite(maxEvictionRounds) && maxEvictionRounds > 0
+    ? Math.trunc(maxEvictionRounds)
+    : 0;
+
+  /**
+   * Reclaim database space.
+   *
+   * @param round - Current `0` based eviction round.
+   * @param now - Current timestamp.
+   * @returns Number of rows removed.
+   */
+  const evictForSpace = (round: number, now: number): number => {
+    if (round === 0) {
+      lastPrunedAt = now;
+
+      const pruned = Number(stmtPruneExpiredAll.run(now).changes);
+
+      if (pruned > 0 || maxEvictions === 0) {
+        return pruned;
+      }
+    }
+
+    const row = stmtCountLiveAll.get(now) as { count: number } | undefined;
+    const limit = Math.ceil(Number(row?.count || 0) * evictionSlice);
+
+    return limit > 0 ? Number(stmtEvictLeastRecent.run(limit).changes) : 0;
+  };
+
+  /**
+   * Execute write, escalating through eviction rounds on SQLITE_FULL.
+   *
+   * @param write - Write callback to execute and retry.
+   * @param now - Current timestamp.
+   * @param [round=0] - Current 0-based eviction round.
+   */
+  const writeWithEviction = (write: () => void, now: number, round = 0): void => {
+    try {
+      write();
+    } catch (error) {
+      if (!isDbFullError(error) || round > maxEvictions || evictForSpace(round, now) === 0) {
+        throw error;
+      }
+
+      writeWithEviction(write, now, round + 1);
     }
   };
 
@@ -428,7 +520,10 @@ const createDbMemoStore = <V = unknown>(
       const isPromise = value?.isPromise ? 1 : 0;
       const serialized = serializeSettled(value);
 
-      stmtSet.run(namespace, keyHash, serialized, status, isPromise, now, expiresAt, now);
+      writeWithEviction(
+        () => stmtSet.run(namespace, keyHash, serialized, status, isPromise, now, expiresAt, now),
+        now
+      );
     },
 
     delete(key: unknown): boolean {
@@ -487,6 +582,7 @@ export {
   getSchemaVersion,
   getStatements,
   initMemoCacheTable,
+  isDbFullError,
   MEMO_CACHE_COLUMNS,
   MEMO_CACHE_SCHEMA_SQL,
   MEMO_CACHE_SCHEMA_VERSION,
