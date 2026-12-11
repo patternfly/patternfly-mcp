@@ -223,7 +223,7 @@ const quarantineCorruptDb = (filePath: string): string => {
  * @param params.dbConstructor - DatabaseSync constructor.
  * @param params.resolvedPath - Filesystem path or {@link IN_MEMORY_DB}.
  * @param params.busyTimeoutMs - Milliseconds to wait before throwing SQLITE_BUSY.
- * @param params.maxSizeBytes - Maximum allowed database size in bytes.
+ * @param params.maxSizeBytes - Maximum allowed database size in bytes (clamped by SQLite to the current page count if an existing file is already larger).
  * @returns Open DatabaseSync instance.
  */
 const openDatabase = ({

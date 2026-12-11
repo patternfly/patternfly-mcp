@@ -522,7 +522,13 @@ const createDbMemoStore = <V = unknown>(
         return undefined;
       }
 
-      stmtUpdateAccess.run(now, namespace, keyHash);
+      try {
+        stmtUpdateAccess.run(now, namespace, keyHash);
+      } catch (error) {
+        if (!isDbFullError(error)) {
+          throw error;
+        }
+      }
 
       try {
         return deserializeSettled<V>(row.value);

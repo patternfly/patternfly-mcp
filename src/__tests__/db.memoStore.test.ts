@@ -657,6 +657,18 @@ describeSkip(envNodeVersion >= 24)('createDbMemoStore, adaptive eviction', () =>
     expect(store.get('seed')).toEqual({ status: 'fulfilled', value: 'small' });
   });
 
+  it('should return the cached value on get even when updating access metadata hits SQLITE_FULL', () => {
+    const store = createDbMemoStore<string>(db, 'ns_read_full');
+    const payload = 'x'.repeat(5000);
+
+    for (let i = 0; i < 8; i += 1) {
+      store.set(`k${i}`, { status: 'fulfilled', value: payload });
+    }
+
+    expect(() => store.get('k0')).not.toThrow();
+    expect(store.get('k0')).toEqual({ status: 'fulfilled', value: payload });
+  });
+
   it('should rethrow non-SQLITE_FULL errors without evicting existing entries', () => {
     const store = createDbMemoStore<string>(db, 'ns_other_err');
 
