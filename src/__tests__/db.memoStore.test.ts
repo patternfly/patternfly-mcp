@@ -599,14 +599,19 @@ describeSkip(envNodeVersion >= 24)('createDbMemoStore, adaptive eviction', () =>
   });
 
   it('should surface SQLITE_FULL when eviction rounds are exhausted or a single entry exceeds capacity', () => {
-    const store = createDbMemoStore<string>(db, 'ns_oversized', { maxEvictionRounds: 2 });
+    const store = createDbMemoStore<string>(db, 'ns_oversized', { evictionSlice: 0.1, maxEvictionRounds: 1 });
 
-    store.set('seed', { status: 'fulfilled', value: 'small' });
+    for (let i = 0; i < 10; i += 1) {
+      store.set(`k${i}`, { status: 'fulfilled', value: 'small' });
+    }
 
     // Value larger than the entire 64 KiB database cannot fit even after all rows are evicted
     const huge = 'h'.repeat(128 * 1024);
 
     expect(() => store.set('too_big', { status: 'fulfilled', value: huge })).toThrow(/database or disk is full/i);
+    // Exactly 1 live LRU round (10% of 10 = 1 row) should have executed
+    expect(store.size).toBe(9);
+    expect(store.has('k0')).toBe(false);
   });
 
   it('should terminate and surface SQLITE_FULL even when maxEvictionRounds is unbounded', () => {

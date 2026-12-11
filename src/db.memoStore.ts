@@ -58,7 +58,11 @@ type ResolvableDb = DatabaseSync | { readonly db: DatabaseSync } | (() => Databa
 
 /**
  * Current `PRAGMA user_version` for the `memo_cache` schema.
- * Increment when changing `MEMO_CACHE_SCHEMA_SQL` or `MEMO_CACHE_COLUMNS` so existing cache tables are rebuilt.
+ *
+ * @note Only increment this version when actual alterations to the database table structure occur
+ * (such as changing `MEMO_CACHE_COLUMNS`, column types, or primary key layout) that require
+ * dropping and rebuilding existing tables. Do not increment when patching existing behavior,
+ * adjusting queries, or adding idempotent `IF NOT EXISTS` indexes.
  */
 const MEMO_CACHE_SCHEMA_VERSION = 1;
 
@@ -450,11 +454,7 @@ const createDbMemoStore = <V = unknown>(
     if (round === 0) {
       lastPrunedAt = now;
 
-      const pruned = Number(stmtPruneExpiredAll.run(now).changes);
-
-      if (pruned > 0 || maxEvictions === 0) {
-        return pruned;
-      }
+      return Number(stmtPruneExpiredAll.run(now).changes);
     }
 
     const row = stmtCountLiveAll.get(now) as { count: number } | undefined;
@@ -474,11 +474,17 @@ const createDbMemoStore = <V = unknown>(
     try {
       write();
     } catch (error) {
-      if (!isDbFullError(error) || round > maxEvictions || evictForSpace(round, now) === 0) {
+      if (!isDbFullError(error)) {
         throw error;
       }
 
-      writeWithEviction(write, now, round + 1);
+      const nextRound = round === 0 && evictForSpace(0, now) === 0 ? 1 : round;
+
+      if (nextRound > maxEvictions || (nextRound > 0 && evictForSpace(nextRound, now) === 0)) {
+        throw error;
+      }
+
+      writeWithEviction(write, now, nextRound + 1);
     }
   };
 
