@@ -259,16 +259,18 @@ const openDatabase = ({
 
     db.exec(`
       PRAGMA busy_timeout = ${busyTimeoutMs};
-      PRAGMA max_page_count = ${maxPageCount};
       PRAGMA journal_mode = WAL;
       PRAGMA journal_size_limit = 0;
-      PRAGMA wal_autocheckpoint = ${Math.min(1000, maxPageCount)};
       PRAGMA synchronous = NORMAL;
       PRAGMA foreign_keys = ON;
       PRAGMA trusted_schema = OFF;
     `);
     verifyDbIntegrity(db);
     initMemoCacheTable(db);
+    db.exec(`
+      PRAGMA max_page_count = ${maxPageCount};
+      PRAGMA wal_autocheckpoint = ${Math.min(1000, maxPageCount)};
+    `);
   } catch (error) {
     if (db.isOpen) {
       db.close();

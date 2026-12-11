@@ -17,7 +17,8 @@ import { type DbSession } from './options.defaults';
  *
  * @property [expire] - Time-to-live in milliseconds for entries in this namespace.
  * @property [pruneIntervalMs] - Milliseconds between opportunistic background prune sweeps on set.
- * @property [evictionSlice] - Fraction (0-1) of live rows, across all namespaces, removed per eviction round when the database is full.
+ * @property [evictionSlice] - Fraction (0-1) of live rows, across all namespaces, removed per eviction round
+ *     when the database is full (non-finite or `<= 0` values fall back to `0.1`).
  * @property [maxEvictionRounds] - Maximum live LRU eviction rounds attempted per write before surfacing SQLITE_FULL.
  */
 interface DbMemoStoreOptions {
@@ -240,9 +241,15 @@ const hasValidMemoCacheSchema = (db: DatabaseSync): boolean => {
  */
 const ensureMemoCacheSchema = (db: DatabaseSync): void => {
   if (hasValidMemoCacheSchema(db)) {
-    db.exec(MEMO_CACHE_INDEX_SQL);
+    try {
+      db.exec(MEMO_CACHE_INDEX_SQL);
 
-    return;
+      return;
+    } catch (error) {
+      if (!isDbFullError(error)) {
+        throw error;
+      }
+    }
   }
 
   db.exec('BEGIN;');
@@ -408,7 +415,7 @@ const getStatements = (db: ResolvableDb) => {
  * @param [options] - Partition options.
  * @param [options.expire] - Time-to-live in milliseconds for entries in this namespace.
  * @param [options.pruneIntervalMs] - Milliseconds between opportunistic expiration sweeps on set.
- * @param [options.evictionSlice] - Fraction (0-1) of live rows removed per eviction round when the database is full.
+ * @param [options.evictionSlice] - Fraction (0-1) of live rows removed per eviction round when the database is full (non-finite or `<= 0` values fall back to `0.1`).
  * @param [options.maxEvictionRounds] - Maximum live LRU eviction rounds per write before SQLITE_FULL is surfaced.
  * @returns MemoMapLike store compatible with memoSettledAdapter.
  */

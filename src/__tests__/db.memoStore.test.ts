@@ -54,6 +54,33 @@ describeSkip(envNodeVersion >= 24)('initMemoCacheTable', () => {
     rawDb.close();
   });
 
+  it('should rebuild memo_cache if adding a missing index hits SQLITE_FULL on a full database', () => {
+    const rawDb = new DatabaseSync(':memory:');
+
+    initMemoCacheTable(rawDb);
+    rawDb.exec('DROP INDEX idx_memo_lru;');
+
+    const insertStmt = rawDb.prepare(`
+      INSERT INTO memo_cache (namespace, key_hash, value, status, created_at, expires_at, last_accessed_at)
+      VALUES ('ns_full', ?, ?, 'fulfilled', 1000, NULL, 1000)
+    `);
+
+    for (let i = 0; i < 20; i += 1) {
+      insertStmt.run(`k${i}`, 'x'.repeat(2048));
+    }
+
+    const pageCountRow = rawDb.prepare('PRAGMA page_count;').get() as { page_count: number };
+
+    rawDb.exec(`PRAGMA max_page_count = ${pageCountRow.page_count};`);
+
+    expect(() => initMemoCacheTable(rawDb)).not.toThrow();
+
+    const indexes = rawDb.prepare('PRAGMA index_list(memo_cache);').all() as Array<{ name: string }>;
+
+    expect(indexes.map(idx => idx.name)).toContain('idx_memo_lru');
+    rawDb.close();
+  });
+
   it.each([
     {
       description: 'unversioned legacy table (user_version = 0)',
