@@ -16,7 +16,13 @@ import {
   type LoggingSession,
   type StatsSession
 } from './options.defaults';
-import { mergeObjects, freezeObject, isPlainObject, hashCode } from './server.helpers';
+import {
+  mergeObjects,
+  freezeObject,
+  isDeepEqual,
+  isPlainObject,
+  hashCode
+} from './server.helpers';
 import { assertProtocol } from './options.assertions';
 
 /**
@@ -130,7 +136,7 @@ const setOptions = (
 
   const baseExperimental = base.experimental.filter(
     option => experimentalOptions.has(option as ExperimentalOptionKey) &&
-      base[option as ExperimentalOptionKey] !== (DEFAULT_OPTIONS as unknown as Record<string, unknown>)[option]
+      !isDeepEqual(base[option as ExperimentalOptionKey], (DEFAULT_OPTIONS as unknown as Record<string, unknown>)[option])
   );
 
   const baseMode = MODE_LEVELS.includes(base.mode) ? base.mode : DEFAULT_OPTIONS.mode;

@@ -34,6 +34,15 @@ describe('setOptions', () => {
     expect(options.experimental).toContain('cacheDb');
   });
 
+  it('should not populate the experimental array when settings with plain objects contain a disabled feature', () => {
+    const options = setOptions({
+      cacheDb: { ...DEFAULT_OPTIONS.cacheDb, enabled: false },
+      experimental: ['cacheDb']
+    });
+
+    expect(options.experimental).not.toContain('cacheDb');
+  });
+
   it('should not populate the experimental array when options match defaults', () => {
     const experimentalOptions = new Set<any>(['pluginIsolation']);
     const options = setOptions({

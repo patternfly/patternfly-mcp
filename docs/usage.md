@@ -347,20 +347,6 @@ Notes:
 - `--read-only` is safe today because the server writes nothing to the rootfs (only `/tmp`, which is a tmpfs). When enabling persistent cache with `--experimental-cache-db`, mount a writable volume to preserve cached data across container lifecycles (see example below).
 - TLS is out of scope for the image itself. For anything beyond `localhost`, terminate TLS at a reverse proxy (Caddy, nginx, an OpenShift route, etc.).
 
-##### Persistent Cache Volume Mount (Containers)
-
-When running containerized under Podman or Docker, mount a volume for the cache directory so cached documentation persists across container restarts:
-
-```bash
-podman run --rm -i \
-  --userns=keep-id \
-  --security-opt=no-new-privileges \
-  --cap-drop=ALL \
-  -v pfmcp-cache:/cache:Z \
-  ghcr.io/patternfly/patternfly-mcp:latest \
-  --experimental-cache-db /cache/
-```
-
 ##### MCP client configuration (HTTP)
 
 HTTP MCP clients connect via URL rather than spawning a process. Start the container separately (e.g. with the command above, `podman-compose`, or a systemd unit) and point the client at the published host port:
@@ -385,6 +371,20 @@ curl -sS -i http://localhost:3030/ | head -20
 ```
 
 `--log-stderr` will print the registered routes at startup, which is the easiest way to confirm the server bound the expected port.
+
+##### Persistent Cache Volume Mount (Containers)
+
+When running containerized under Podman or Docker, mount a volume for the cache directory so cached documentation persists across container restarts:
+
+```bash
+podman run --rm -i \
+  --userns=keep-id \
+  --security-opt=no-new-privileges \
+  --cap-drop=ALL \
+  -v pfmcp-cache:/cache:Z \
+  ghcr.io/patternfly/patternfly-mcp:latest \
+  --experimental-cache-db /cache/
+```
 
 ## Custom MCP tool plugins
 
