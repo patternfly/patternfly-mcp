@@ -102,13 +102,16 @@ interface DefaultOptions<TLogOptions = LoggingOptions> {
  * @property enabled Enable database functionality.
  * @property dbPath Full path and filename of the database.
  * @property dbDefaultFilename Default filename of the database file. Used when not provided via `dbPath`.
- * @property busyTimeoutMs Busy timeout in milliseconds.
+ *     Internal, not user-configurable.
+ * @property busyTimeoutMs Busy timeout in milliseconds. Internal, not user-configurable.
+ * @property maxSizeBytes Maximum size of the database file in bytes. Internal, not user-configurable.
  */
 interface CacheDbOptions {
   enabled: boolean;
   dbPath: string;
   dbDefaultFilename: string;
   busyTimeoutMs: number;
+  maxSizeBytes: number;
 }
 
 /**
@@ -387,7 +390,8 @@ const CACHE_DB_OPTIONS: CacheDbOptions = {
   enabled: false,
   dbPath: ':memory:',
   dbDefaultFilename: 'pfmcp.db',
-  busyTimeoutMs: 5000
+  busyTimeoutMs: 5000,
+  maxSizeBytes: 1024 * 1024 * 1024
 };
 
 /**

@@ -5,6 +5,7 @@ import {
   getSchemaVersion,
   getStatements,
   initMemoCacheTable,
+  isDbFullError,
   MEMO_CACHE_COLUMNS,
   MEMO_CACHE_SCHEMA_VERSION,
   prepareStatements,
@@ -38,13 +39,45 @@ describeSkip(envNodeVersion >= 24)('initMemoCacheTable', () => {
       VALUES ('ns_keep', 'k_valid', '{"status":"fulfilled","value":"kept"}', 'fulfilled', 1000, NULL, 1000)
     `).run();
 
+    rawDb.exec('DROP INDEX idx_memo_lru;');
     initMemoCacheTable(rawDb);
 
     const row = rawDb
       .prepare('SELECT value FROM memo_cache WHERE namespace = ? AND key_hash = ?')
       .get('ns_keep', 'k_valid') as { value: string } | undefined;
+    const indexes = rawDb
+      .prepare('PRAGMA index_list(memo_cache);')
+      .all() as Array<{ name: string }>;
 
     expect(row?.value).toBe('{"status":"fulfilled","value":"kept"}');
+    expect(indexes.map(idx => idx.name)).toContain('idx_memo_lru');
+    rawDb.close();
+  });
+
+  it('should rebuild memo_cache if adding a missing index hits SQLITE_FULL on a full database', () => {
+    const rawDb = new DatabaseSync(':memory:');
+
+    initMemoCacheTable(rawDb);
+    rawDb.exec('DROP INDEX idx_memo_lru;');
+
+    const insertStmt = rawDb.prepare(`
+      INSERT INTO memo_cache (namespace, key_hash, value, status, created_at, expires_at, last_accessed_at)
+      VALUES ('ns_full', ?, ?, 'fulfilled', 1000, NULL, 1000)
+    `);
+
+    for (let i = 0; i < 20; i += 1) {
+      insertStmt.run(`k${i}`, 'x'.repeat(2048));
+    }
+
+    const pageCountRow = rawDb.prepare('PRAGMA page_count;').get() as { page_count: number };
+
+    rawDb.exec(`PRAGMA max_page_count = ${pageCountRow.page_count};`);
+
+    expect(() => initMemoCacheTable(rawDb)).not.toThrow();
+
+    const indexes = rawDb.prepare('PRAGMA index_list(memo_cache);').all() as Array<{ name: string }>;
+
+    expect(indexes.map(idx => idx.name)).toContain('idx_memo_lru');
     rawDb.close();
   });
 
@@ -258,6 +291,19 @@ describeSkip(envNodeVersion >= 24)('prepareStatements & getStatements', () => {
     expect(statements.stmtHas.get('ns', 'hash1', 1000)).toBeDefined();
 
     db.close();
+  });
+});
+
+describeSkip(envNodeVersion >= 24)('isDbFullError', () => {
+  it.each([
+    { description: 'SQLITE_FULL message', error: new Error('database or disk is full'), expected: true },
+    { description: 'mixed-case message', error: new Error('Error: Database Or Disk Is Full (code 13)'), expected: true },
+    { description: 'other errcode', error: Object.assign(new Error('busy'), { errcode: 5 }), expected: false },
+    { description: 'unrelated Error', error: new Error('database is locked'), expected: false },
+    { description: 'null', error: null, expected: false },
+    { description: 'undefined', error: undefined, expected: false }
+  ])('should classify $description as $expected', ({ error, expected }) => {
+    expect(isDbFullError(error)).toBe(expected);
   });
 });
 
@@ -485,5 +531,150 @@ describeSkip(envNodeVersion >= 24)('createDbMemoStore', () => {
 
     expect(store.get('bad')).toBeUndefined();
     expect(store.has('bad')).toBe(false);
+  });
+});
+
+describeSkip(envNodeVersion >= 24)('createDbMemoStore, adaptive eviction', () => {
+  let db: DatabaseSync;
+
+  beforeEach(() => {
+    db = new DatabaseSync(':memory:');
+    db.exec('PRAGMA page_size = 4096;');
+    initMemoCacheTable(db);
+    // Cap the in-memory database at 16 pages (64 KiB) so writes quickly trigger SQLITE_FULL
+    db.exec('PRAGMA max_page_count = 16;');
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+    if (db.isOpen) {
+      db.close();
+    }
+    prepareStatements.memo.clear();
+  });
+
+  it('should prune expired rows across all namespaces before evicting live rows', () => {
+    jest.useFakeTimers();
+    const now = 100000;
+
+    jest.setSystemTime(now);
+
+    const expiring = createDbMemoStore<string>(db, 'ns_expiring', { expire: 1, maxEvictionRounds: 0 });
+    const live = createDbMemoStore<string>(db, 'ns_live', { maxEvictionRounds: 0 });
+    const payload = 'x'.repeat(2048);
+
+    live.set('keep_me', { status: 'fulfilled', value: payload });
+
+    for (let i = 0; i < 1000; i += 1) {
+      try {
+        expiring.set(`exp_${i}`, { status: 'fulfilled', value: payload });
+      } catch {
+        break;
+      }
+    }
+
+    // Advance past expiration; maxEvictionRounds: 0 allows only the round-0 expired prune
+    jest.setSystemTime(now + 10);
+
+    const target = createDbMemoStore<string>(db, 'ns_target', { maxEvictionRounds: 0 });
+
+    expect(() => target.set('fresh', { status: 'fulfilled', value: payload })).not.toThrow();
+    expect(target.get('fresh')).toEqual({ status: 'fulfilled', value: payload });
+    expect(live.get('keep_me')).toEqual({ status: 'fulfilled', value: payload });
+    expect(expiring.size).toBe(0);
+  });
+
+  it('should evict least-recently-accessed live rows in slices and keep recently read rows', () => {
+    db.exec('PRAGMA max_page_count = 28;');
+    jest.useFakeTimers();
+    let now = 200000;
+
+    jest.setSystemTime(now);
+
+    const store = createDbMemoStore<string>(db, 'ns_lru', { evictionSlice: 0.25, maxEvictionRounds: 4 });
+    const payload = 'y'.repeat(4000);
+
+    for (let i = 0; i < 6; i += 1) {
+      now += 10;
+      jest.setSystemTime(now);
+      store.set(`k${i}`, { status: 'fulfilled', value: payload });
+    }
+
+    // Touch k0 so it becomes the most recently accessed; k1 is now the oldest
+    now += 10;
+    jest.setSystemTime(now);
+    expect(store.get('k0')).toBeDefined();
+
+    // Keep writing until at least one eviction occurs
+    for (let i = 6; i < 20; i += 1) {
+      now += 10;
+      jest.setSystemTime(now);
+      store.set(`k${i}`, { status: 'fulfilled', value: payload });
+    }
+
+    expect(store.has('k0')).toBe(true);
+    expect(store.has('k1')).toBe(false);
+    expect(store.has('k19')).toBe(true);
+  });
+
+  it('should evict across namespaces when another namespace fills the database', () => {
+    const noisy = createDbMemoStore<string>(db, 'ns_noisy');
+    const quiet = createDbMemoStore<string>(db, 'ns_quiet');
+    const payload = 'z'.repeat(4000);
+
+    for (let i = 0; i < 15; i += 1) {
+      noisy.set(`n${i}`, { status: 'fulfilled', value: payload });
+    }
+
+    expect(() => quiet.set('important', { status: 'fulfilled', value: payload })).not.toThrow();
+    expect(quiet.get('important')).toEqual({ status: 'fulfilled', value: payload });
+  });
+
+  it('should surface SQLITE_FULL when eviction rounds are exhausted or a single entry exceeds capacity', () => {
+    const store = createDbMemoStore<string>(db, 'ns_oversized', { evictionSlice: 0.1, maxEvictionRounds: 1 });
+
+    for (let i = 0; i < 10; i += 1) {
+      store.set(`k${i}`, { status: 'fulfilled', value: 'small' });
+    }
+
+    // Value larger than the entire 64 KiB database cannot fit even after all rows are evicted
+    const huge = 'h'.repeat(128 * 1024);
+
+    expect(() => store.set('too_big', { status: 'fulfilled', value: huge })).toThrow(/database or disk is full/i);
+    // Exactly 1 live LRU round (10% of 10 = 1 row) should have executed
+    expect(store.size).toBe(9);
+    expect(store.has('k0')).toBe(false);
+  });
+
+  it('should ignore non-finite maxEvictionRounds without evicting live rows and surface SQLITE_FULL', () => {
+    const store = createDbMemoStore<string>(db, 'ns_unbounded', { maxEvictionRounds: Number.POSITIVE_INFINITY });
+
+    store.set('seed', { status: 'fulfilled', value: 'small' });
+
+    const huge = 'h'.repeat(128 * 1024);
+
+    expect(() => store.set('too_big', { status: 'fulfilled', value: huge })).toThrow(/database or disk is full/i);
+    expect(store.get('seed')).toEqual({ status: 'fulfilled', value: 'small' });
+  });
+
+  it('should return the cached value on get even when updating access metadata hits SQLITE_FULL', () => {
+    const store = createDbMemoStore<string>(db, 'ns_read_full');
+    const payload = 'x'.repeat(5000);
+
+    for (let i = 0; i < 8; i += 1) {
+      store.set(`k${i}`, { status: 'fulfilled', value: payload });
+    }
+
+    expect(() => store.get('k0')).not.toThrow();
+    expect(store.get('k0')).toEqual({ status: 'fulfilled', value: payload });
+  });
+
+  it('should rethrow non-SQLITE_FULL errors without evicting existing entries', () => {
+    const store = createDbMemoStore<string>(db, 'ns_other_err');
+
+    store.set('keep', { status: 'fulfilled', value: 'safe' });
+    db.close();
+
+    expect(() => store.set('fail', { status: 'fulfilled', value: 'x' })).toThrow(/database is not open/i);
   });
 });
