@@ -39,13 +39,18 @@ describeSkip(envNodeVersion >= 24)('initMemoCacheTable', () => {
       VALUES ('ns_keep', 'k_valid', '{"status":"fulfilled","value":"kept"}', 'fulfilled', 1000, NULL, 1000)
     `).run();
 
+    rawDb.exec('DROP INDEX idx_memo_lru;');
     initMemoCacheTable(rawDb);
 
     const row = rawDb
       .prepare('SELECT value FROM memo_cache WHERE namespace = ? AND key_hash = ?')
       .get('ns_keep', 'k_valid') as { value: string } | undefined;
+    const indexes = rawDb
+      .prepare('PRAGMA index_list(memo_cache);')
+      .all() as Array<{ name: string }>;
 
     expect(row?.value).toBe('{"status":"fulfilled","value":"kept"}');
+    expect(indexes.map(idx => idx.name)).toContain('idx_memo_lru');
     rawDb.close();
   });
 
@@ -614,7 +619,7 @@ describeSkip(envNodeVersion >= 24)('createDbMemoStore, adaptive eviction', () =>
     expect(store.has('k0')).toBe(false);
   });
 
-  it('should terminate and surface SQLITE_FULL even when maxEvictionRounds is unbounded', () => {
+  it('should ignore non-finite maxEvictionRounds without evicting live rows and surface SQLITE_FULL', () => {
     const store = createDbMemoStore<string>(db, 'ns_unbounded', { maxEvictionRounds: Number.POSITIVE_INFINITY });
 
     store.set('seed', { status: 'fulfilled', value: 'small' });
@@ -622,6 +627,7 @@ describeSkip(envNodeVersion >= 24)('createDbMemoStore, adaptive eviction', () =>
     const huge = 'h'.repeat(128 * 1024);
 
     expect(() => store.set('too_big', { status: 'fulfilled', value: huge })).toThrow(/database or disk is full/i);
+    expect(store.get('seed')).toEqual({ status: 'fulfilled', value: 'small' });
   });
 
   it('should rethrow non-SQLITE_FULL errors without evicting existing entries', () => {

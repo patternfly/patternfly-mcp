@@ -104,7 +104,7 @@ interface DefaultOptions<TLogOptions = LoggingOptions> {
  * @property dbDefaultFilename Default filename of the database file. Used when not provided via `dbPath`.
  *     Internal, not user-configurable.
  * @property busyTimeoutMs Busy timeout in milliseconds. Internal, not user-configurable.
- * @property maxSizeBytes Maximum total size of the database in bytes. Internal, not user-configurable.
+ * @property maxSizeBytes Maximum size of the database file in bytes. Internal, not user-configurable.
  */
 interface CacheDbOptions {
   enabled: boolean;

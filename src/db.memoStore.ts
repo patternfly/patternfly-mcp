@@ -82,7 +82,16 @@ const MEMO_CACHE_COLUMNS = [
 ];
 
 /**
- * DDL statement for creating the memo_cache table and its indexes.
+ * DDL statements for creating the `memo_cache` indexes.
+ */
+const MEMO_CACHE_INDEX_SQL = `
+  CREATE INDEX IF NOT EXISTS idx_memo_ns ON memo_cache (namespace);
+  CREATE INDEX IF NOT EXISTS idx_memo_expires ON memo_cache (expires_at);
+  CREATE INDEX IF NOT EXISTS idx_memo_lru ON memo_cache (last_accessed_at, access_count);
+`;
+
+/**
+ * DDL statement for creating the `memo_cache` table and its indexes.
  */
 const MEMO_CACHE_SCHEMA_SQL = `
   CREATE TABLE IF NOT EXISTS memo_cache (
@@ -97,9 +106,7 @@ const MEMO_CACHE_SCHEMA_SQL = `
     last_accessed_at INTEGER NOT NULL,
     PRIMARY KEY (namespace, key_hash)
   );
-  CREATE INDEX IF NOT EXISTS idx_memo_ns ON memo_cache (namespace);
-  CREATE INDEX IF NOT EXISTS idx_memo_expires ON memo_cache (expires_at);
-  CREATE INDEX IF NOT EXISTS idx_memo_lru ON memo_cache (last_accessed_at, access_count);
+  ${MEMO_CACHE_INDEX_SQL}
 `;
 
 /**
@@ -233,6 +240,8 @@ const hasValidMemoCacheSchema = (db: DatabaseSync): boolean => {
  */
 const ensureMemoCacheSchema = (db: DatabaseSync): void => {
   if (hasValidMemoCacheSchema(db)) {
+    db.exec(MEMO_CACHE_INDEX_SQL);
+
     return;
   }
 
@@ -442,6 +451,7 @@ const createDbMemoStore = <V = unknown>(
   const maxEvictions = Number.isFinite(maxEvictionRounds) && maxEvictionRounds > 0
     ? Math.trunc(maxEvictionRounds)
     : 0;
+  const sliceRatio = Number.isFinite(evictionSlice) && evictionSlice > 0 ? Math.min(1, evictionSlice) : 0.1;
 
   /**
    * Reclaim database space.
@@ -458,7 +468,7 @@ const createDbMemoStore = <V = unknown>(
     }
 
     const row = stmtCountLiveAll.get(now) as { count: number } | undefined;
-    const limit = Math.ceil(Number(row?.count || 0) * evictionSlice);
+    const limit = Math.ceil(Number(row?.count || 0) * sliceRatio);
 
     return limit > 0 ? Number(stmtEvictLeastRecent.run(limit).changes) : 0;
   };
