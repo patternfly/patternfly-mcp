@@ -16,7 +16,13 @@ import {
   type LoggingSession,
   type StatsSession
 } from './options.defaults';
-import { mergeObjects, freezeObject, isPlainObject, hashCode } from './server.helpers';
+import {
+  mergeObjects,
+  freezeObject,
+  isDeepEqual,
+  isPlainObject,
+  hashCode
+} from './server.helpers';
 import { assertProtocol } from './options.assertions';
 
 /**
@@ -124,12 +130,13 @@ const setOptions = (
 
   assertProtocol(base.whitelist.urls, base.whitelist.protocols);
 
+  const baseCacheDb = isPlainObject(base.cacheDb) ? base.cacheDb : DEFAULT_OPTIONS.cacheDb;
   const baseLogging = isPlainObject(base.logging) ? base.logging : DEFAULT_OPTIONS.logging;
   const basePluginIsolation = PLUGIN_ISOLATION.includes(base.pluginIsolation) ? base.pluginIsolation : DEFAULT_OPTIONS.pluginIsolation;
 
   const baseExperimental = base.experimental.filter(
     option => experimentalOptions.has(option as ExperimentalOptionKey) &&
-      base[option as ExperimentalOptionKey] !== (DEFAULT_OPTIONS as unknown as Record<string, unknown>)[option]
+      !isDeepEqual(base[option as ExperimentalOptionKey], (DEFAULT_OPTIONS as unknown as Record<string, unknown>)[option])
   );
 
   const baseMode = MODE_LEVELS.includes(base.mode) ? base.mode : DEFAULT_OPTIONS.mode;
@@ -148,7 +155,15 @@ const setOptions = (
     pluginIsolation: basePluginIsolation,
     resourceMemoOptions: DEFAULT_OPTIONS.resourceMemoOptions,
     toolMemoOptions: DEFAULT_OPTIONS.toolMemoOptions,
-    client: baseMode === 'cli' ? base.client : false
+    client: baseMode === 'cli' ? base.client : false,
+    cacheDb: {
+      ...DEFAULT_OPTIONS.cacheDb,
+      enabled: baseCacheDb.enabled === true,
+      dbPath: (typeof baseCacheDb.dbPath === 'string' && baseCacheDb.dbPath.trim()) || DEFAULT_OPTIONS.cacheDb.dbPath,
+      dbDefaultFilename: DEFAULT_OPTIONS.cacheDb.dbDefaultFilename,
+      busyTimeoutMs: DEFAULT_OPTIONS.cacheDb.busyTimeoutMs,
+      maxSizeBytes: DEFAULT_OPTIONS.cacheDb.maxSizeBytes
+    }
   };
 
   // Avoid cloning toolModules
