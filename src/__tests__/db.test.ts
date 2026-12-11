@@ -185,6 +185,18 @@ describeSkip(envNodeVersion >= 24)('verifyDbIntegrity', () => {
 
     rawDb.close();
   });
+
+  it('should throw when database page_count exceeds maxPageCount', () => {
+    const rawDb = new DatabaseSync(':memory:');
+
+    rawDb.exec('CREATE TABLE test (data TEXT);');
+    rawDb.prepare('INSERT INTO test (data) VALUES (?);').run('x'.repeat(16 * 1024));
+
+    expect(() => verifyDbIntegrity(rawDb, 1)).toThrow(
+      /Database integrity violation: database page count \(\d+\) exceeds maximum allowed pages \(1\)/
+    );
+    rawDb.close();
+  });
 });
 
 describe('isCorruptDbError', () => {
@@ -257,6 +269,27 @@ describe('quarantineCorruptDb', () => {
     expect(readdirSync(testDir).sort()).toEqual([
       `corrupt.db-wal${quarantineSuffix}`,
       `corrupt.db${quarantineSuffix}`
+    ]);
+  });
+
+  it('should remove older .corrupt.* snapshots for the same database so files do not accumulate', () => {
+    const filePath = join(testDir, 'corrupt.db');
+
+    writeFileSync(`${filePath}.corrupt.2026-01-01T00-00-00-000Z.111`, 'OLD_MAIN');
+    writeFileSync(`${filePath}-wal.corrupt.2026-01-01T00-00-00-000Z.111`, 'OLD_WAL');
+    writeFileSync(`${filePath}-shm.corrupt.2026-01-01T00-00-00-000Z.111`, 'OLD_SHM');
+    writeFileSync(join(testDir, 'other.db.corrupt.2026-01-01T00-00-00-000Z.111'), 'OTHER_DB');
+
+    writeFileSync(filePath, 'NEW_CORRUPT_DB');
+    writeFileSync(`${filePath}-wal`, 'NEW_WAL');
+
+    const quarantinedPath = quarantineCorruptDb(filePath);
+    const quarantineSuffix = quarantinedPath.slice(filePath.length);
+
+    expect(readdirSync(testDir).sort()).toEqual([
+      `corrupt.db-wal${quarantineSuffix}`,
+      `corrupt.db${quarantineSuffix}`,
+      'other.db.corrupt.2026-01-01T00-00-00-000Z.111'
     ]);
   });
 });
@@ -571,6 +604,36 @@ describeSkip(envNodeVersion >= 24)('createDb file-backed persistence & self-heal
     expect(store.size).toBeLessThan(200);
 
     cappedDb.close();
+  });
+
+  it('should quarantine and recreate a pre-existing database file that exceeds maxSizeBytes', () => {
+    const dbFile = join(testDir, 'oversized.db');
+    const largeDb = createDb(dbFile, {
+      ...getDbOptions(),
+      dbPath: dbFile,
+      maxSizeBytes: 256 * 1024
+    });
+    const largeStore = largeDb.memoStore<string>('oversized_ns');
+
+    for (let i = 0; i < 40; i += 1) {
+      largeStore.set(`k${i}`, { status: 'fulfilled', value: 'x'.repeat(4000) });
+    }
+
+    largeDb.close();
+
+    const smallerDb = createDb(dbFile, {
+      ...getDbOptions(),
+      dbPath: dbFile,
+      maxSizeBytes: 64 * 1024
+    });
+    const maxPageCountRow = smallerDb.db.prepare('PRAGMA max_page_count;').get() as { max_page_count: number };
+    const pageCountRow = smallerDb.db.prepare('PRAGMA page_count;').get() as { page_count: number };
+
+    expect(maxPageCountRow.max_page_count).toBe(16);
+    expect(pageCountRow.page_count).toBeLessThanOrEqual(16);
+    expect(readdirSync(testDir).filter(fileName => fileName.startsWith('oversized.db.corrupt.'))).toHaveLength(1);
+
+    smallerDb.close();
   });
 });
 
