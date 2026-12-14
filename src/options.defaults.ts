@@ -243,9 +243,9 @@ interface PatternFlyOptions {
       repeat: number;
     }
   },
-  availableResourceVersions: ('6.0.0')[];
+  availableResourceVersions: '6.0.0'[];
   availableSearchVersions: ('current' | 'latest' | 'v6')[];
-  availableSchemasVersions: ('v6')[];
+  availableSchemasVersions: 'v6'[];
   default: {
     latestSemVer: '6.0.0';
     latestVersion: 'v6';
