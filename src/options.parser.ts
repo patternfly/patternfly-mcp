@@ -122,6 +122,7 @@ const parseCliOptions = (
 
       if (lastCleanedToken === '--cache-db') {
         result.isCacheDb = true;
+        usedExperimentalOptions.add('isCacheDb');
       }
 
       if (!tokensMap.has(lastCleanedToken)) {

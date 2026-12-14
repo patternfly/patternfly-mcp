@@ -242,7 +242,7 @@ describe('parseCliOptions', () => {
           dbPath: ':memory:'
         })
       }),
-      expectedExperimental: ['cacheDb']
+      expectedExperimental: ['cacheDb', 'isCacheDb']
     },
     {
       description: 'applies --experimental-cache-db with custom path argument',
@@ -252,7 +252,7 @@ describe('parseCliOptions', () => {
           dbPath: './data/custom.db'
         })
       }),
-      expectedExperimental: ['cacheDb']
+      expectedExperimental: ['cacheDb', 'isCacheDb']
     },
     {
       description: 'dedupes repeated experimental CLI flags',

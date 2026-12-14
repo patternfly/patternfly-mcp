@@ -137,23 +137,21 @@ describe('Persistent Cache DB (--experimental-cache-db)', () => {
 
     let stderr = '';
 
-    child.stderr?.on('data', data => {
-      stderr += data.toString();
-    });
-
     // Wait until persistent cache initialization log appears
     await new Promise<void>((resolvePromise, rejectPromise) => {
-      const timeout = setTimeout(() => {
-        rejectPromise(new Error(`Timeout waiting for server startup. Stderr: ${stderr}`));
-      }, 10000);
+      const onExit = (code: number | null) => {
+        rejectPromise(new Error(`Server exited prematurely with code ${code}. Stderr: ${stderr}`));
+      };
 
-      const interval = setInterval(() => {
+      child.once('close', onExit);
+      child.stderr?.on('data', data => {
+        stderr += data.toString();
+
         if (stderr.includes('server running')) {
-          clearInterval(interval);
-          clearTimeout(timeout);
+          child.off('close', onExit);
           resolvePromise();
         }
-      }, 50);
+      });
     });
 
     // Send SIGINT to trigger server graceful shutdown
