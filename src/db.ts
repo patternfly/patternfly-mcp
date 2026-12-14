@@ -485,11 +485,15 @@ createDb.memo = memo(
 /**
  * Retrieve the active session's shared database instance.
  *
+ * @note Throw on `isCacheDb` before calling `createDb.memo` (`cacheLimit: 1`, `cacheErrors: true`)
+ * to avoid a disabled session caching an error and rolling out an active database connection.
+ *
  * @param {DbSession} [dbOptions] - Session-specific database options.
  * @returns Shared DbInstance for the current session.
  */
 const useDb = (dbOptions: DbSession = getDbOptions()): DbInstance => {
   const getActiveInstance = () => {
+    // Throw before createDb.memo so a disabled call avoids caching an error.
     if (!dbOptions.isCacheDb) {
       throw new Error('Database is disabled, use "isCacheDb" to enable.');
     }
