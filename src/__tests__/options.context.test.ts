@@ -103,6 +103,7 @@ describe('apply context options', () => {
 
     expect(dbOptions).toEqual({
       ...DEFAULT_OPTIONS.cacheDb,
+      isCacheDb: false,
       sessionId: session.sessionId
     });
   });

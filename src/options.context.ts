@@ -217,10 +217,11 @@ const getStatsOptions = (options = getSessionOptions()): StatsSession => {
  * @returns {DbSession} Db options from context.
  */
 const getDbOptions = (options = getSessionOptions()): DbSession => {
-  const { cacheDb: base } = getOptions();
+  const { isCacheDb, cacheDb: base } = getOptions();
 
   return {
     ...base,
+    isCacheDb,
     sessionId: options.sessionId
   };
 };

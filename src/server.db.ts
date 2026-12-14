@@ -12,7 +12,7 @@ import { formatUnknownError, log } from './logger';
 const createServerDb = (dbOptions: DbSession = getDbOptions()) => {
   let dbInstance: DbInstance | undefined;
 
-  if (dbOptions?.enabled) {
+  if (dbOptions?.isCacheDb) {
     log.info(`Persistent cache enabled (${dbOptions.dbPath})`);
 
     // Evict a previous session's closed instance so restart opens a fresh connection

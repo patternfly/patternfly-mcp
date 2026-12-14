@@ -18,7 +18,9 @@ import { getNodeMajorVersion } from './options.helpers';
  * @property contextUrl - Current working directory URL.
  * @property docsPaths - List of allowed local documentation directories handled by `docsPathSlug`
  * @property docsPathSlug - Local docs slug. Used for resolving local stored documentation.
- * @property experimental - Used experimental options list.
+ * @property experimental - Used experimental options list. Internal, not user-configurable; intended only
+ *     for visual confirmation (e.g., startup warnings and context resource display).
+ * @property isCacheDb - Flag indicating whether the server is running the cache database.
  * @property isHttp - Flag indicating whether the server is running in HTTP mode.
  * @property {HttpOptions} http - HTTP server options.
  * @property {LoggingOptions} logging - Logging options.
@@ -63,6 +65,7 @@ interface DefaultOptions<TLogOptions = LoggingOptions> {
   docsPathSlug: string;
   experimental: string[];
   http: HttpOptions;
+  isCacheDb: boolean;
   isHttp: boolean;
   logging: TLogOptions;
   minMax: MinMax;
@@ -99,7 +102,6 @@ interface DefaultOptions<TLogOptions = LoggingOptions> {
  *
  * @interface CacheDbOptions
  *
- * @property enabled Enable database functionality.
  * @property dbPath Full path and filename of the database.
  * @property dbDefaultFilename Default filename of the database file. Used when not provided via `dbPath`.
  *     Internal, not user-configurable.
@@ -107,7 +109,6 @@ interface DefaultOptions<TLogOptions = LoggingOptions> {
  * @property maxSizeBytes Maximum size of the database file in bytes. Internal, not user-configurable.
  */
 interface CacheDbOptions {
-  enabled: boolean;
   dbPath: string;
   dbDefaultFilename: string;
   busyTimeoutMs: number;
@@ -338,9 +339,11 @@ interface StatsSession extends StatsOptions {
  *
  * @interface DbSession
  * @extends CacheDbOptions
+ * @property isCacheDb Is the cache database enabled?
  * @property sessionId Unique identifier for the database session.
  */
 interface DbSession extends CacheDbOptions {
+  readonly isCacheDb: boolean;
   readonly sessionId: string;
 }
 
@@ -387,7 +390,6 @@ interface XhrFetchOptions {
  * Cache Database options.
  */
 const CACHE_DB_OPTIONS: CacheDbOptions = {
-  enabled: false,
   dbPath: ':memory:',
   dbDefaultFilename: 'pfmcp.db',
   busyTimeoutMs: 5000,
@@ -653,6 +655,7 @@ const DEFAULT_OPTIONS: DefaultOptions = {
   docsPaths: [],
   docsPathSlug: 'documentation:',
   experimental: [],
+  isCacheDb: false,
   isHttp: false,
   http: HTTP_OPTIONS,
   logging: LOGGING_OPTIONS,

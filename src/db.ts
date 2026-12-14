@@ -317,8 +317,13 @@ const openDatabase = ({
  * @returns Configured DbInstance.
  */
 const createDb = (database: string = IN_MEMORY_DB, dbOptions: DbSession = getDbOptions()): DbInstance => {
+  const { isCacheDb, busyTimeoutMs, maxSizeBytes } = dbOptions;
+
+  if (!isCacheDb) {
+    throw new Error('Database is disabled, use "isCacheDb" to enable.');
+  }
+
   const { DatabaseSync: dbConstructor } = process.getBuiltinModule('node:sqlite') as typeof import('node:sqlite');
-  const { busyTimeoutMs, maxSizeBytes } = dbOptions;
   const resolvedPath = resolveCacheDbPath(database, dbOptions);
   let db: DatabaseSync;
 
@@ -480,11 +485,21 @@ createDb.memo = memo(
 /**
  * Retrieve the active session's shared database instance.
  *
+ * @note Throw on `isCacheDb` before calling `createDb.memo` (`cacheLimit: 1`, `cacheErrors: true`)
+ * to avoid a disabled session caching an error and rolling out an active database connection.
+ *
  * @param {DbSession} [dbOptions] - Session-specific database options.
  * @returns Shared DbInstance for the current session.
  */
 const useDb = (dbOptions: DbSession = getDbOptions()): DbInstance => {
-  const getActiveInstance = () => createDb.memo(dbOptions.dbPath, dbOptions);
+  const getActiveInstance = () => {
+    // Throw before createDb.memo so a disabled call avoids caching an error.
+    if (!dbOptions.isCacheDb) {
+      throw new Error('Database is disabled, use "isCacheDb" to enable.');
+    }
+
+    return createDb.memo(dbOptions.dbPath, dbOptions);
+  };
 
   return {
     get db() {
