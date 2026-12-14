@@ -77,7 +77,7 @@ export default [
       'id-length': ['error', {
         min: 2,
         properties: 'never',
-        exceptions: ['a', 'b', 'i', 'j', 'k', '_']
+        exceptions: ['a', 'b', 'e', 'i', 'j', 'k', '_']
       }],
       'n/no-process-exit': 0,
       // Disallow console.log/info in runtime to protect STDIO; allow warn/error

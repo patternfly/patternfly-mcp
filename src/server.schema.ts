@@ -183,7 +183,7 @@ const normalizeInputSchema = (
 const zodToJsonSchema = (
   schema: unknown,
   { target = 'draft-2020-12', io = 'input', unrepresentable = 'any', ...remainingOptions }:
-  { target?: string; io?: 'input' | 'output'; unrepresentable?: 'throw' | 'any', remainingOptions?: Record<string, unknown> } = {}
+    { target?: string; io?: 'input' | 'output'; unrepresentable?: 'throw' | 'any', remainingOptions?: Record<string, unknown> } = {}
 ): unknown => {
   if (!isZodSchema(schema)) {
     return undefined;
