@@ -317,13 +317,13 @@ const openDatabase = ({
  * @returns Configured DbInstance.
  */
 const createDb = (database: string = IN_MEMORY_DB, dbOptions: DbSession = getDbOptions()): DbInstance => {
-  const { DatabaseSync: dbConstructor } = process.getBuiltinModule('node:sqlite') as typeof import('node:sqlite');
   const { isCacheDb, busyTimeoutMs, maxSizeBytes } = dbOptions;
 
   if (!isCacheDb) {
     throw new Error('Database is disabled, use "isCacheDb" to enable.');
   }
 
+  const { DatabaseSync: dbConstructor } = process.getBuiltinModule('node:sqlite') as typeof import('node:sqlite');
   const resolvedPath = resolveCacheDbPath(database, dbOptions);
   let db: DatabaseSync;
 
