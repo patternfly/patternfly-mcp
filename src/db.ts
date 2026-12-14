@@ -318,7 +318,12 @@ const openDatabase = ({
  */
 const createDb = (database: string = IN_MEMORY_DB, dbOptions: DbSession = getDbOptions()): DbInstance => {
   const { DatabaseSync: dbConstructor } = process.getBuiltinModule('node:sqlite') as typeof import('node:sqlite');
-  const { busyTimeoutMs, maxSizeBytes } = dbOptions;
+  const { isCacheDb, busyTimeoutMs, maxSizeBytes } = dbOptions;
+
+  if (!isCacheDb) {
+    throw new Error('Database is disabled, use "isCacheDb" to enable.');
+  }
+
   const resolvedPath = resolveCacheDbPath(database, dbOptions);
   let db: DatabaseSync;
 
@@ -484,7 +489,13 @@ createDb.memo = memo(
  * @returns Shared DbInstance for the current session.
  */
 const useDb = (dbOptions: DbSession = getDbOptions()): DbInstance => {
-  const getActiveInstance = () => createDb.memo(dbOptions.dbPath, dbOptions);
+  const getActiveInstance = () => {
+    if (!dbOptions.isCacheDb) {
+      throw new Error('Database is disabled, use "isCacheDb" to enable.');
+    }
+
+    return createDb.memo(dbOptions.dbPath, dbOptions);
+  };
 
   return {
     get db() {

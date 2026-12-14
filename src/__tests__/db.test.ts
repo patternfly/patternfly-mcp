@@ -21,7 +21,7 @@ describeSkip(envNodeVersion >= 24)('createDb', () => {
   let dbInstance: DbInstance;
 
   beforeEach(() => {
-    dbInstance = createDb(':memory:');
+    dbInstance = createDb(':memory:', { ...getDbOptions(), isCacheDb: true });
   });
 
   afterEach(() => {
@@ -107,6 +107,7 @@ describeSkip(envNodeVersion >= 24)('createDb', () => {
   it('should enforce maxSizeBytes via PRAGMA max_page_count and reject writes when full', () => {
     const cappedDb = createDb(':memory:', {
       ...getDbOptions(),
+      isCacheDb: true,
       maxSizeBytes: 64 * 1024
     });
     const store = cappedDb.memoStore<string>('capped_ns');
@@ -338,13 +339,13 @@ describeSkip(envNodeVersion >= 24)('createDb file-backed persistence & self-heal
   it('should persist data across separate createDb instances pointing to same file', () => {
     const dbFile = join(testDir, 'test.db');
 
-    const dbInstance1 = createDb(dbFile);
+    const dbInstance1 = createDb(dbFile, { ...getDbOptions(), isCacheDb: true });
     const store1 = dbInstance1.memoStore<string>('persist_ns');
 
     store1.set('key1', { status: 'fulfilled', value: 'persisted_val' });
     dbInstance1.close();
 
-    const dbInstance2 = createDb(dbFile);
+    const dbInstance2 = createDb(dbFile, { ...getDbOptions(), isCacheDb: true });
     const store2 = dbInstance2.memoStore<string>('persist_ns');
 
     expect(store2.has('key1')).toBe(true);
@@ -355,6 +356,7 @@ describeSkip(envNodeVersion >= 24)('createDb file-backed persistence & self-heal
   it('should forward custom options to resolveCacheDbPath when opening a directory path', () => {
     const customOptions = {
       ...getDbOptions(),
+      isCacheDb: true,
       dbDefaultFilename: 'custom-forwarded.db'
     };
     const dbInstance = createDb(`${testDir}/`, customOptions);
@@ -371,7 +373,7 @@ describeSkip(envNodeVersion >= 24)('createDb file-backed persistence & self-heal
     writeFileSync(`${dbFile}-wal`, 'PRE_EXISTING_WAL');
     writeFileSync(`${dbFile}-shm`, 'PRE_EXISTING_SHM');
 
-    expect(() => createDb(dbFile)).toThrow(/not an SQLite database/);
+    expect(() => createDb(dbFile, { ...getDbOptions(), isCacheDb: true })).toThrow(/not an SQLite database/);
     expect(readFileSync(dbFile, 'utf8')).toBe('GARBAGE_HEADER_CORRUPTING_SQLITE_FORMAT');
     expect(readFileSync(`${dbFile}-wal`, 'utf8')).toBe('PRE_EXISTING_WAL');
     expect(readFileSync(`${dbFile}-shm`, 'utf8')).toBe('PRE_EXISTING_SHM');
@@ -384,7 +386,7 @@ describeSkip(envNodeVersion >= 24)('createDb file-backed persistence & self-heal
     writeFileSync(dbFile, Buffer.concat([Buffer.from('SQLite format 3\0', 'latin1'), Buffer.alloc(4096, 0xff)]));
     writeFileSync(`${dbFile}-wal`, 'STALE_WAL');
 
-    const dbInstance = createDb(dbFile);
+    const dbInstance = createDb(dbFile, { ...getDbOptions(), isCacheDb: true });
 
     expect(dbInstance).toBeDefined();
     expect(dbInstance.db.isOpen).toBe(true);
@@ -405,7 +407,7 @@ describeSkip(envNodeVersion >= 24)('createDb file-backed persistence & self-heal
 
   it('should remove orphaned companion files when recreating a database whose file went missing', () => {
     const dbFile = join(testDir, 'vanished.db');
-    const dbInstance = createDb(dbFile);
+    const dbInstance = createDb(dbFile, { ...getDbOptions(), isCacheDb: true });
 
     dbInstance.memoStore<string>('ns').set('k', { status: 'fulfilled', value: 'v' });
 
@@ -422,7 +424,7 @@ describeSkip(envNodeVersion >= 24)('createDb file-backed persistence & self-heal
 
   it('should rethrow transient lock error without quarantining a healthy database', () => {
     const dbFile = join(testDir, 'locked.db');
-    const dbInstance1 = createDb(dbFile);
+    const dbInstance1 = createDb(dbFile, { ...getDbOptions(), isCacheDb: true });
 
     dbInstance1.memoStore('test').set('k', { status: 'fulfilled', value: 'v' });
     dbInstance1.close();
@@ -431,13 +433,13 @@ describeSkip(envNodeVersion >= 24)('createDb file-backed persistence & self-heal
       throw new Error('database is locked');
     });
 
-    expect(() => createDb(dbFile)).toThrow('database is locked');
+    expect(() => createDb(dbFile, { ...getDbOptions(), isCacheDb: true })).toThrow('database is locked');
     spy.mockRestore();
 
     expect(existsSync(dbFile)).toBe(true);
     expect(readdirSync(testDir).filter(fileName => fileName.includes('.corrupt.'))).toHaveLength(0);
 
-    const dbInstance2 = createDb(dbFile);
+    const dbInstance2 = createDb(dbFile, { ...getDbOptions(), isCacheDb: true });
 
     expect(dbInstance2.memoStore('test').get('k')).toEqual({ status: 'fulfilled', value: 'v' });
     dbInstance2.close();
@@ -452,7 +454,7 @@ describeSkip(envNodeVersion >= 24)('createDb file-backed persistence & self-heal
     rawDb.exec('CREATE VIEW memo_cache AS SELECT * FROM items;');
     rawDb.close();
 
-    const dbInstance = createDb(dbFile);
+    const dbInstance = createDb(dbFile, { ...getDbOptions(), isCacheDb: true });
 
     expect(dbInstance).toBeDefined();
     expect(dbInstance.db.isOpen).toBe(true);
@@ -466,7 +468,7 @@ describeSkip(envNodeVersion >= 24)('createDb file-backed persistence & self-heal
 
   it('should recreate the database file and re-prepare statements if deleted while open', () => {
     const dbFile = join(testDir, 'nested', 'recreate.db');
-    const dbInstance = createDb(dbFile);
+    const dbInstance = createDb(dbFile, { ...getDbOptions(), isCacheDb: true });
     const store = dbInstance.memoStore<string>('live_ns');
 
     store.set('key1', { status: 'fulfilled', value: 'initial' });
@@ -489,7 +491,7 @@ describeSkip(envNodeVersion >= 24)('createDb file-backed persistence & self-heal
 
   it('should recover on subsequent operations if the first recreation attempt fails', () => {
     const dbFile = join(testDir, 'recreate_retry.db');
-    const dbInstance = createDb(dbFile);
+    const dbInstance = createDb(dbFile, { ...getDbOptions(), isCacheDb: true });
     const store = dbInstance.memoStore<string>('retry_ns');
 
     store.set('key1', { status: 'fulfilled', value: 'initial' });
@@ -511,7 +513,7 @@ describeSkip(envNodeVersion >= 24)('createDb file-backed persistence & self-heal
     dbInstance.close();
 
     // Verify the write persisted to disk on the newly recreated file
-    const reopenedDb = createDb(dbFile);
+    const reopenedDb = createDb(dbFile, { ...getDbOptions(), isCacheDb: true });
 
     expect(reopenedDb.memoStore<string>('retry_ns').get('key2')).toEqual({ status: 'fulfilled', value: 'recovered' });
     reopenedDb.close();
@@ -519,7 +521,7 @@ describeSkip(envNodeVersion >= 24)('createDb file-backed persistence & self-heal
 
   it('should close replacement handle and remove files if closing the old handle fails during recreation', () => {
     const dbFile = join(testDir, 'recreate_close_fail.db');
-    const dbInstance = createDb(dbFile);
+    const dbInstance = createDb(dbFile, { ...getDbOptions(), isCacheDb: true });
     const originalDb = dbInstance.db;
     const closeSpy = jest.spyOn(DatabaseSync.prototype, 'close');
 
@@ -541,7 +543,7 @@ describeSkip(envNodeVersion >= 24)('createDb file-backed persistence & self-heal
 
   it('should not recreate the database file on disk when checkpoint or close is called on a deleted db', () => {
     const dbFile = join(testDir, 'deleted_on_close.db');
-    const dbInstance = createDb(dbFile);
+    const dbInstance = createDb(dbFile, { ...getDbOptions(), isCacheDb: true });
     const store = dbInstance.memoStore<string>('del_ns');
 
     store.set('key', { status: 'fulfilled', value: 'val' });
@@ -567,7 +569,7 @@ describeSkip(envNodeVersion >= 24)('createDb file-backed persistence & self-heal
     { description: 'NaN', busyTimeoutMs: Number.NaN }
   ])('should reject an invalid busyTimeoutMs before opening, $description', ({ busyTimeoutMs }) => {
     const dbPath = join(testDir, 'invalid-busy-timeout.db');
-    const dbOptions = { ...getDbOptions(), dbPath, busyTimeoutMs };
+    const dbOptions = { ...getDbOptions(), isCacheDb: true, dbPath, busyTimeoutMs };
 
     expect(() => createDb(dbPath, dbOptions as any)).toThrow(/Invalid SQLite busy_timeout/);
     expect(existsSync(dbPath)).toBe(false);
@@ -580,7 +582,7 @@ describeSkip(envNodeVersion >= 24)('createDb file-backed persistence & self-heal
     { description: 'NaN', maxSizeBytes: Number.NaN }
   ])('should reject an invalid maxSizeBytes before opening, $description', ({ maxSizeBytes }) => {
     const dbPath = join(testDir, 'invalid-max-size.db');
-    const dbOptions = { ...getDbOptions(), dbPath, maxSizeBytes };
+    const dbOptions = { ...getDbOptions(), isCacheDb: true, dbPath, maxSizeBytes };
 
     expect(() => createDb(dbPath, dbOptions as any)).toThrow(/Invalid SQLite maxSizeBytes/);
     expect(existsSync(dbPath)).toBe(false);
@@ -589,6 +591,7 @@ describeSkip(envNodeVersion >= 24)('createDb file-backed persistence & self-heal
   it('should recover from a full database by evicting least-recently-accessed rows', () => {
     const cappedDb = createDb(':memory:', {
       ...getDbOptions(),
+      isCacheDb: true,
       dbPath: ':memory:',
       maxSizeBytes: 64 * 1024
     });
@@ -610,6 +613,7 @@ describeSkip(envNodeVersion >= 24)('createDb file-backed persistence & self-heal
     const dbFile = join(testDir, 'oversized.db');
     const largeDb = createDb(dbFile, {
       ...getDbOptions(),
+      isCacheDb: true,
       dbPath: dbFile,
       maxSizeBytes: 256 * 1024
     });
@@ -623,6 +627,7 @@ describeSkip(envNodeVersion >= 24)('createDb file-backed persistence & self-heal
 
     const smallerDb = createDb(dbFile, {
       ...getDbOptions(),
+      isCacheDb: true,
       dbPath: dbFile,
       maxSizeBytes: 64 * 1024
     });
@@ -656,7 +661,7 @@ describeSkip(envNodeVersion >= 24)('createDb memoSettledAdapter integration & co
     const dbFile = join(testDir, 'cache.db');
 
     // Session 1: Write and persist to SQLite
-    dbInstance = createDb(dbFile);
+    dbInstance = createDb(dbFile, { ...getDbOptions(), isCacheDb: true });
     const store1 = dbInstance.memoStore<string>('fetch_urls');
     const worker1 = jest.fn(async (url: string) => `content for ${url}`);
     const memoized1 = memo(worker1, {
@@ -680,7 +685,7 @@ describeSkip(envNodeVersion >= 24)('createDb memoSettledAdapter integration & co
     dbInstance.close();
 
     // Session 2: Cold boot restart with separate DB and memo instance
-    const dbInstance2 = createDb(dbFile);
+    const dbInstance2 = createDb(dbFile, { ...getDbOptions(), isCacheDb: true });
     const store2 = dbInstance2.memoStore<string>('fetch_urls');
     const worker2 = jest.fn(async (url: string) => `content for ${url}`);
     const memoized2 = memo(worker2, {
@@ -703,7 +708,7 @@ describeSkip(envNodeVersion >= 24)('createDb memoSettledAdapter integration & co
 
     jest.setSystemTime(mockSystemTime);
 
-    dbInstance = createDb(':memory:');
+    dbInstance = createDb(':memory:', { ...getDbOptions(), isCacheDb: true });
     const store = dbInstance.memoStore<string>('isolated_ns', { expire: 50 });
     const memoized = memo(async (id: string) => `data-${id}`, {
       cache: memoSettledAdapter<unknown, Promise<string>>(store)
@@ -735,14 +740,14 @@ describeSkip(envNodeVersion >= 24)('createDb.memo', () => {
   });
 
   it('should return identical DbInstance for identical database path', () => {
-    const db = createDb.memo(':memory:');
-    const nextDb = createDb.memo(':memory:');
+    const db = createDb.memo(':memory:', { ...getDbOptions(), isCacheDb: true });
+    const nextDb = createDb.memo(':memory:', { ...getDbOptions(), isCacheDb: true });
 
     expect(db).toBe(nextDb);
   });
 
   it('should evict entries from memo cache when clear() is called without forcibly closing open connections', () => {
-    const db = createDb.memo(':memory:');
+    const db = createDb.memo(':memory:', { ...getDbOptions(), isCacheDb: true });
 
     expect(db.db.isOpen).toBe(true);
 
@@ -752,7 +757,7 @@ describeSkip(envNodeVersion >= 24)('createDb.memo', () => {
     expect(db.db.isOpen).toBe(true);
 
     // Subsequent call returns a fresh instance
-    const nextDb = createDb.memo(':memory:');
+    const nextDb = createDb.memo(':memory:', { ...getDbOptions(), isCacheDb: true });
 
     expect(nextDb).not.toBe(db);
 
@@ -761,12 +766,13 @@ describeSkip(envNodeVersion >= 24)('createDb.memo', () => {
   });
 
   it('should close evicted DbInstance via onCacheRollout when cacheLimit is exceeded', () => {
-    const db = createDb.memo(':memory:');
+    const db = createDb.memo(':memory:', { ...getDbOptions(), isCacheDb: true });
 
     expect(db.db.isOpen).toBe(true);
 
     const nextDb = createDb.memo(':memory:', {
       ...getDbOptions(),
+      isCacheDb: true,
       busyTimeoutMs: 1000
     });
 
@@ -784,7 +790,7 @@ describeSkip(envNodeVersion >= 24)('useDb', () => {
   });
 
   it('should resolve the shared memoized DatabaseSync instance and rebind memoStore across restarts', () => {
-    const dbOptions = { ...getDbOptions(), enabled: true, dbPath: ':memory:' };
+    const dbOptions = { ...getDbOptions(), isCacheDb: true, dbPath: ':memory:' };
     const db1 = useDb(dbOptions);
     const db2 = useDb(dbOptions);
     const store = db1.memoStore<string>('restart_ns');
@@ -812,7 +818,7 @@ describeSkip(envNodeVersion >= 24)('useDb', () => {
   });
 
   it('should reject late access on the shared instance after close without clearing createDb.memo', () => {
-    const dbOptions = { ...getDbOptions(), enabled: true, dbPath: ':memory:' };
+    const dbOptions = { ...getDbOptions(), isCacheDb: true, dbPath: ':memory:' };
     const db1 = useDb(dbOptions);
     const store = db1.memoStore<string>('late_ns');
     const firstRawDb = db1.db;

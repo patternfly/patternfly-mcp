@@ -6,7 +6,6 @@ exports[`options defaults should return specific properties: defaults 1`] = `
     "busyTimeoutMs": 5000,
     "dbDefaultFilename": "pfmcp.db",
     "dbPath": ":memory:",
-    "enabled": false,
     "maxSizeBytes": 1073741824,
   },
   "client": false,
@@ -22,6 +21,7 @@ exports[`options defaults should return specific properties: defaults 1`] = `
     "host": "127.0.0.1",
     "port": 8080,
   },
+  "isCacheDb": false,
   "isHttp": false,
   "logging": {
     "level": "info",

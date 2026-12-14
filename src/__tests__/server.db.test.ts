@@ -22,8 +22,8 @@ describeSkip(envNodeVersion >= 24)('createServerDb', () => {
     createDb.memo.clear();
   });
 
-  it('should not initialize database when enabled is false', () => {
-    const dbOptions = { ...getDbOptions(), enabled: false };
+  it('should not initialize database when isCacheDb is false', () => {
+    const dbOptions = { ...getDbOptions(), isCacheDb: false };
     const memoSpy = jest.spyOn(createDb, 'memo');
     const tracker = createServerDb(dbOptions);
 
@@ -34,8 +34,8 @@ describeSkip(envNodeVersion >= 24)('createServerDb', () => {
     memoSpy.mockRestore();
   });
 
-  it('should initialize database when enabled is true, close on close, and clear on restart', () => {
-    const dbOptions = { ...getDbOptions(), enabled: true, dbPath: ':memory:' };
+  it('should initialize database when isCacheDb is true, close on close, and clear on restart', () => {
+    const dbOptions = { ...getDbOptions(), isCacheDb: true, dbPath: ':memory:' };
     const clearSpy = jest.spyOn(createDb.memo, 'clear');
     const tracker = createServerDb(dbOptions);
     const firstDb = createDb.memo(dbOptions.dbPath, dbOptions);

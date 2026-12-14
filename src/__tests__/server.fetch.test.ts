@@ -820,7 +820,7 @@ describe('setFetchMemo', () => {
   itSkip(envNodeVersion >= 24)('should use useDb and memoSettledAdapter when cacheDb is enabled', async () => {
     const dbOptions = {
       ...getDbOptions(),
-      enabled: true,
+      isCacheDb: true,
       dbPath: ':memory:'
     };
 

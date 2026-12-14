@@ -723,9 +723,9 @@ const setFetchMemo = <T>(
   options = getOptions()
 ): MemoReturn<[url: string, settings?: RequestInit, options?: GlobalOptions], Promise<T>> => {
   const { resourceMemoOptions } = options;
-  const { enabled } = dbOptions;
+  const { isCacheDb } = dbOptions;
 
-  if (enabled) {
+  if (isCacheDb) {
     return memo(
       fn,
       {
