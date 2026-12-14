@@ -6,6 +6,7 @@ import {
   generateHash,
   hashCode,
   isAsync,
+  isDeepEqual,
   isPlainObject,
   isPromise,
   isReferenceLike,
@@ -649,6 +650,37 @@ describe('isPlainObject', () => {
     }
   ])('should determine a plain object for $description', ({ param, value }) => {
     expect(isPlainObject(param)).toBe(value);
+  });
+});
+
+describe('isDeepEqual', () => {
+  it.each([
+    {
+      description: 'identical primitives',
+      value: 'strict',
+      compare: 'strict',
+      expected: true
+    },
+    {
+      description: 'different primitives',
+      value: 'strict',
+      compare: 'none',
+      expected: false
+    },
+    {
+      description: 'identical plain objects',
+      value: { dbPath: ':memory:' },
+      compare: { dbPath: ':memory:' },
+      expected: true
+    },
+    {
+      description: 'different plain objects',
+      value: { dbPath: ':memory:' },
+      compare: { dbPath: './mock/db/path.db' },
+      expected: false
+    }
+  ])('should compare values deeply, $description', ({ value, compare, expected }) => {
+    expect(isDeepEqual(value, compare)).toBe(expected);
   });
 });
 

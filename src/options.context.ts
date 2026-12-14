@@ -16,7 +16,13 @@ import {
   type LoggingSession,
   type StatsSession
 } from './options.defaults';
-import { mergeObjects, freezeObject, isPlainObject, hashCode } from './server.helpers';
+import {
+  mergeObjects,
+  freezeObject,
+  isDeepEqual,
+  isPlainObject,
+  hashCode
+} from './server.helpers';
 import { assertProtocol } from './options.assertions';
 
 /**
@@ -124,13 +130,22 @@ const setOptions = (
 
   assertProtocol(base.whitelist.urls, base.whitelist.protocols);
 
+  const baseCacheDb = isPlainObject(base.cacheDb) && base.isCacheDb === true ? base.cacheDb : DEFAULT_OPTIONS.cacheDb;
   const baseLogging = isPlainObject(base.logging) ? base.logging : DEFAULT_OPTIONS.logging;
   const basePluginIsolation = PLUGIN_ISOLATION.includes(base.pluginIsolation) ? base.pluginIsolation : DEFAULT_OPTIONS.pluginIsolation;
 
-  const baseExperimental = base.experimental.filter(
-    option => experimentalOptions.has(option as ExperimentalOptionKey) &&
-      base[option as ExperimentalOptionKey] !== (DEFAULT_OPTIONS as unknown as Record<string, unknown>)[option]
-  );
+  // Make sure to reset nested objects that have a correlating `boolean` for activation
+  base.cacheDb = baseCacheDb;
+
+  // Visual confirmation list for active experimental options, see {@link ExperimentalOptionKey}
+  const baseExperimental = [...new Set(base.experimental
+    .filter(
+      option => experimentalOptions.has(option as ExperimentalOptionKey) &&
+        !isDeepEqual(base[option as ExperimentalOptionKey], (DEFAULT_OPTIONS as unknown as Record<string, unknown>)[option])
+    )
+    .map(
+      option => option.replace(/^is([A-Z0-9])/, (_, char: string) => char.toLowerCase())
+    ))];
 
   const baseMode = MODE_LEVELS.includes(base.mode) ? base.mode : DEFAULT_OPTIONS.mode;
 
@@ -148,7 +163,11 @@ const setOptions = (
     pluginIsolation: basePluginIsolation,
     resourceMemoOptions: DEFAULT_OPTIONS.resourceMemoOptions,
     toolMemoOptions: DEFAULT_OPTIONS.toolMemoOptions,
-    client: baseMode === 'cli' ? base.client : false
+    client: baseMode === 'cli' ? base.client : false,
+    cacheDb: {
+      ...DEFAULT_OPTIONS.cacheDb,
+      dbPath: (base.isCacheDb && typeof baseCacheDb.dbPath === 'string' && baseCacheDb.dbPath.trim()) || DEFAULT_OPTIONS.cacheDb.dbPath
+    }
   };
 
   // Avoid cloning toolModules

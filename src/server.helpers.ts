@@ -1,5 +1,6 @@
 import { createHash, type BinaryToTextEncoding } from 'node:crypto';
 import { extname, sep } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { type WhitelistUrl } from './options.defaults';
 
 /**
@@ -19,6 +20,16 @@ const portValid = (port: unknown) => {
 
   return undefined;
 };
+
+/**
+ * Check if two values are deep strict-equal.
+ *
+ * @param value - First value to compare
+ * @param compare - Second value to compare
+ * @returns `true` if `value` and `compare` are deeply equal
+ */
+const isDeepEqual = (value: unknown, compare: unknown): boolean =>
+  isDeepStrictEqual(value, compare);
 
 /**
  * Check if an object is an object
@@ -981,6 +992,7 @@ export {
   hashNormalizeValue,
   isAsync,
   isBase64Like,
+  isDeepEqual,
   isObject,
   isPath,
   isPlainObject,
