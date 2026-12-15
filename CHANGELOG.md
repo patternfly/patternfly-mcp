@@ -1,6 +1,26 @@
 # Changelog
 All notable changes to this project will be documented in this file.
 
+## [2.8.0](https://github.com/patternfly/patternfly-mcp/compare/b695cf57fef431b372dfb9de3d2e04287e580d4c...cd679e2f4a6a64ecceac060d887834b309edd6bd) (2026-12-15)
+
+
+### Features
+* **server** felt-4549 activate experimental cacheDb option ([#401](https://github.com/patternfly/patternfly-mcp/pull/401)) ([fa5e43e](https://github.com/patternfly/patternfly-mcp/commit/fa5e43eb78688b4cd6fc282fd59e33d9657fb7bb))
+* **server** felt-4549 integrate db into fetch and shutdown ([#400](https://github.com/patternfly/patternfly-mcp/pull/400)) ([74317c4](https://github.com/patternfly/patternfly-mcp/commit/74317c49ae606abe952a6c03c9a9f5ccdab28d18))
+* **db** felt-4549 db lifecycle, memo cache store ([#399](https://github.com/patternfly/patternfly-mcp/pull/399)) ([78c7d70](https://github.com/patternfly/patternfly-mcp/commit/78c7d7072bf0df5fbd615a0cd3b477ad17092507))
+
+### Code Refactoring
+* **options** felt-4549 mirror http defaults for db ([#413](https://github.com/patternfly/patternfly-mcp/pull/413)) ([24f231c](https://github.com/patternfly/patternfly-mcp/commit/24f231c10b56e58ec9fe02734e90480eff58f511))
+
+### Builds
+* **deps** lock update ([#414](https://github.com/patternfly/patternfly-mcp/pull/414)) ([cd679e2](https://github.com/patternfly/patternfly-mcp/commit/cd679e2f4a6a64ecceac060d887834b309edd6bd))
+* **deps-dev** @cdcabrera/eslint-config-toolkit from 1.1.0 to 2.0.0 ([#410](https://github.com/patternfly/patternfly-mcp/pull/410)) ([ad3c55c](https://github.com/patternfly/patternfly-mcp/commit/ad3c55c237006fa0f86d064e974a724dfbb2cde8))
+* **deps-dev** bump the dev group with 5 updates ([#409](https://github.com/patternfly/patternfly-mcp/pull/409)) ([235fae7](https://github.com/patternfly/patternfly-mcp/commit/235fae7a32bc4d16337a3430d17cc8a60beedb43))
+
+### Bug Fixes
+* **db** felt-4549 limit size, apply dynamic eviction ([#412](https://github.com/patternfly/patternfly-mcp/pull/412)) ([b3d4de5](https://github.com/patternfly/patternfly-mcp/commit/b3d4de5d5d2c1cb068fe527be26dab9b186054c1))
+* **db** felt-4549 schema versioning, quarantine, and error handling ([#411](https://github.com/patternfly/patternfly-mcp/pull/411)) ([fc0d940](https://github.com/patternfly/patternfly-mcp/commit/fc0d94079a1d8656e6b82391c464cce37d5e8cde))
+
 ## [2.7.0](https://github.com/patternfly/patternfly-mcp/compare/42097088bff4751396aff5e5fab61e934fcab742...988e1b0ad678a23c6f0021086469b1956a8ce293) (2026-12-06)
 
 
