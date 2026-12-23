@@ -86,8 +86,8 @@
     "@types/jest": "^30.0.0",
     "@types/node": "^26.6.11",
     "@types/semver": "7.8.0",
-    "@typescript-eslint/eslint-plugin": "^8.74.0",
-    "@typescript-eslint/parser": "^8.74.0",
+    "@typescript-eslint/eslint-plugin": "^8.75.0",
+    "@typescript-eslint/parser": "^8.75.0",
     "changelog-light": "^4.0.3",
     "cspell": "^10.7.0",
     "eslint": "^10.16.0",
@@ -98,7 +98,7 @@
     "ts-node": "^10.1.0",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3",
-    "typescript-eslint": "^8.74.0"
+    "typescript-eslint": "^8.75.0"
   },
   "engines": {
     "node": ">=22.0.0"
